@@ -1,0 +1,81 @@
+export interface GuestProfile {
+  session_id: string;
+  anonymous_name: string;
+  avatar: string;
+  department: string | null;
+  batch: string | null;
+  interests: string[];
+  created_at: string;
+  expires_at: string;
+  isLocalPreview?: boolean;
+}
+
+export interface PartnerInfo {
+  session_id: string;
+  anonymous_name: string;
+  avatar: string;
+  department: string | null;
+  batch: string | null;
+  shared_interests: string[];
+}
+
+export type MatchStatus =
+  | "idle"
+  | "searching"
+  | "connected"
+  | "partner_left"
+  | "disconnected";
+
+export interface ChatMessage {
+  id: string;
+  sender: "me" | "stranger" | "system";
+  content: string;
+  timestamp: string;
+}
+
+export type ChatServerEvent =
+  | {
+      event: "connection_status";
+      status: "connected";
+      session_id: string;
+      anonymous_name: string;
+    }
+  | { event: "pong" }
+  | { event: "queue_joined"; waiting_count: number }
+  | { event: "queue_left" }
+  | {
+      event: "matched";
+      conversation_id: string;
+      partner: PartnerInfo;
+    }
+  | {
+      event: "message";
+      id: string;
+      conversation_id: string;
+      sender_session_id: string;
+      content: string;
+      timestamp: string;
+    }
+  | { event: "typing"; is_typing: boolean }
+  | { event: "partner_left"; conversation_id: string; reason: string }
+  | { event: "chat_ended"; conversation_id: string; reason: string }
+  | { event: "error"; message: string };
+
+export const AVAILABLE_INTERESTS = [
+  "Technology",
+  "Music",
+  "Gaming",
+  "Movies",
+  "Coding",
+  "Campus Life",
+  "Books",
+  "Late Night Talks",
+] as const;
+
+export const MEC_DEPARTMENTS = [
+  "CSE",
+  "EEE",
+  "Civil (CE)",
+  "Mechanical (ME)",
+  "Other / Prefer not to say",
+] as const;
