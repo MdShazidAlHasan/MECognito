@@ -1,7 +1,9 @@
+import asyncio
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 
 from app.config import settings
 from app.schemas.guest import GuestProfileOut, GuestProfileUpdate
+from app.services.matchmaking_service import matchmaking_manager
 from app.services.session_service import GuestRecord, session_store
 
 router = APIRouter(prefix="/api/guest", tags=["guest"])
@@ -33,7 +35,7 @@ def _to_profile_out(record: GuestRecord) -> GuestProfileOut:
 
 
 @router.post("/session", response_model=GuestProfileOut, status_code=status.HTTP_201_CREATED)
-async def create_or_reuse_guest_session(
+def create_or_reuse_guest_session(
     response: Response,
     guest_token: str | None = Cookie(default=None, alias=settings.session_cookie_name),
 ) -> GuestProfileOut:
@@ -46,8 +48,8 @@ async def create_or_reuse_guest_session(
         key=settings.session_cookie_name,
         value=raw_token,
         httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
+        secure=settings.effective_cookie_secure,
+        samesite=settings.effective_cookie_samesite,
         max_age=settings.session_ttl_hours * 3600,
         path="/",
     )
@@ -66,10 +68,12 @@ async def update_my_profile(
     payload: GuestProfileUpdate,
     record: GuestRecord = Depends(get_current_guest),
 ) -> GuestProfileOut:
-    updated = session_store.update_profile(
+    updated = await asyncio.to_thread(
+        session_store.update_profile,
         record=record,
         department=payload.department,
         batch=payload.batch,
         interests=payload.interests,
     )
+    await matchmaking_manager.refresh_record(updated)
     return _to_profile_out(updated)

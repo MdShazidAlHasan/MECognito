@@ -1,69 +1,102 @@
+import os
+import tempfile
 import unittest
 from fastapi.testclient import TestClient
 
+from app.db import configure_database, get_db_session
 from app.main import app
+from app.models import BlockModel, ConversationModel, GuestSessionModel, MessageModel, ReportModel
 from app.services.matchmaking_service import matchmaking_manager
-from app.services.session_service import session_store
 
 
 class MatchmakingWebSocketTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        cls._tmp.close()
+        configure_database(f"sqlite:///{cls._tmp.name}")
+        cls.client = TestClient(app)
+        cls.client.__enter__()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.client.__exit__(None, None, None)
+        from app.db import engine
+
+        engine.dispose()
+        if os.path.exists(cls._tmp.name):
+            os.remove(cls._tmp.name)
+
     def setUp(self) -> None:
-        session_store._by_token_hash.clear()
-        session_store._blocks.clear()
-        session_store._reports.clear()
+        with get_db_session() as db:
+            db.query(MessageModel).delete()
+            db.query(ConversationModel).delete()
+            db.query(BlockModel).delete()
+            db.query(ReportModel).delete()
+            db.query(GuestSessionModel).delete()
+            db.commit()
+
+        self.client.cookies.clear()
         matchmaking_manager._connections.clear()
         matchmaking_manager._waiting_queue.clear()
         matchmaking_manager._pairs.clear()
 
-    def _create_client(
+    def _create_user(
         self, interests: list[str] | None = None, department: str | None = None
-    ) -> tuple[TestClient, dict]:
-        client = TestClient(app)
-        res = client.post("/api/guest/session")
+    ) -> tuple[str, dict]:
+        self.client.cookies.clear()
+        res = self.client.post("/api/guest/session")
         self.assertEqual(res.status_code, 201)
+        token = res.cookies.get("mecognito_guest")
+        self.assertIsNotNone(token)
+        assert token is not None
         if interests is not None or department is not None:
-            patch_res = client.patch(
+            patch_res = self.client.patch(
                 "/api/guest/profile",
                 json={"interests": interests or [], "department": department},
+                cookies={"mecognito_guest": token},
             )
             self.assertEqual(patch_res.status_code, 200)
-            return client, patch_res.json()
-        return client, res.json()
+            profile = patch_res.json()
+        else:
+            profile = res.json()
+        self.client.cookies.clear()
+        return token, profile
 
     def test_websocket_rejects_unauthenticated_client(self) -> None:
-        client = TestClient(app)
+        self.client.cookies.clear()
         with self.assertRaises(Exception):
-            with client.websocket_connect("/ws/chat"):
+            with self.client.websocket_connect("/ws/chat"):
                 pass
 
-    def test_interest_matchmaking_relay_and_disconnect(self) -> None:
-        c1, p1 = self._create_client(interests=["Coding", "Music"], department="CSE")
-        c2, p2 = self._create_client(interests=["Gaming"])
-        c3, p3 = self._create_client(interests=["Coding", "Campus Life"], department="EEE")
+    def test_interest_matchmaking_relay_persistence_and_next(self) -> None:
+        t1, p1 = self._create_user(interests=["Coding", "Music"], department="CSE")
+        t2, p2 = self._create_user(interests=["Gaming"])
+        t3, p3 = self._create_user(interests=["Coding", "Campus Life"], department="EEE")
 
-        with c1.websocket_connect("/ws/chat") as ws1, c2.websocket_connect(
-            "/ws/chat"
-        ) as ws2, c3.websocket_connect("/ws/chat") as ws3:
+        with self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t1}
+        ) as ws1, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t2}
+        ) as ws2, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t3}
+        ) as ws3:
             self.assertEqual(ws1.receive_json()["event"], "connection_status")
             self.assertEqual(ws2.receive_json()["event"], "connection_status")
             self.assertEqual(ws3.receive_json()["event"], "connection_status")
 
-            # c2 and c3 join queue first
             ws2.send_json({"event": "join_queue"})
             self.assertEqual(ws2.receive_json()["event"], "queue_joined")
 
-            # Without forcing an immediate match on c2, wait—c3 joins and would match c2 immediately.
-            # Instead test interest preference by having c2 and c3 wait? No, 2 waiters match immediately.
-            # So test c1 + c3 matching when c2 is paired or test 2-way match + shared interests!
             ws3.send_json({"event": "join_queue"})
             m2 = ws2.receive_json()
             m3 = ws3.receive_json()
             self.assertEqual(m2["event"], "matched")
             self.assertEqual(m3["event"], "matched")
-            self.assertEqual(m2["conversation_id"], m3["conversation_id"])
+            conv_id = m2["conversation_id"]
+            self.assertEqual(conv_id, m3["conversation_id"])
             self.assertEqual(m2["partner"]["session_id"], p3["session_id"])
 
-            # c2 sends typing & message to c3
             ws2.send_json({"event": "typing", "is_typing": True})
             self.assertEqual(
                 ws3.receive_json(), {"event": "typing", "is_typing": True}
@@ -73,9 +106,24 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             relayed = ws3.receive_json()
             self.assertEqual(relayed["event"], "message")
             self.assertEqual(relayed["content"], "Hello from MEC!")
-            self.assertEqual(relayed["conversation_id"], m2["conversation_id"])
+            self.assertEqual(relayed["conversation_id"], conv_id)
 
-            # c1 joins queue, c3 clicks next_stranger -> c2 gets partner_left, c3 matches c1 with shared interest
+            hist_res = self.client.get(
+                f"/api/conversations/{conv_id}/messages",
+                cookies={"mecognito_guest": t3},
+            )
+            self.assertEqual(hist_res.status_code, 200)
+            hist = hist_res.json()
+            self.assertEqual(len(hist), 1)
+            self.assertEqual(hist[0]["content"], "Hello from MEC!")
+            self.assertEqual(hist[0]["sender_session_id"], p2["session_id"])
+
+            outsider_res = self.client.get(
+                f"/api/conversations/{conv_id}/messages",
+                cookies={"mecognito_guest": t1},
+            )
+            self.assertEqual(outsider_res.status_code, 404)
+
             ws1.send_json({"event": "join_queue"})
             self.assertEqual(ws1.receive_json()["event"], "queue_joined")
 
@@ -83,6 +131,13 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             left = ws2.receive_json()
             self.assertEqual(left["event"], "partner_left")
             self.assertEqual(left["reason"], "next")
+
+            with get_db_session() as db:
+                conv_row = db.get(ConversationModel, conv_id)
+                self.assertIsNotNone(conv_row)
+                assert conv_row is not None
+                self.assertEqual(conv_row.end_reason, "next")
+                self.assertIsNotNone(conv_row.ended_at)
 
             m1 = ws1.receive_json()
             m3_new = ws3.receive_json()
@@ -93,11 +148,13 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             self.assertEqual(m1["partner"]["department"], "EEE")
 
     def test_block_ends_chat_and_prevents_rematch(self) -> None:
-        c1, p1 = self._create_client()
-        c2, p2 = self._create_client()
+        t1, _ = self._create_user()
+        t2, p2 = self._create_user()
 
-        with c1.websocket_connect("/ws/chat") as ws1, c2.websocket_connect(
-            "/ws/chat"
+        with self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t1}
+        ) as ws1, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t2}
         ) as ws2:
             self.assertEqual(ws1.receive_json()["event"], "connection_status")
             self.assertEqual(ws2.receive_json()["event"], "connection_status")
@@ -109,9 +166,10 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             self.assertEqual(ws1.receive_json()["event"], "matched")
             self.assertEqual(ws2.receive_json()["event"], "matched")
 
-            # c1 blocks c2 -> both notified and unpaired
-            block_res = c1.post(
-                "/api/block", json={"blocked_session_id": p2["session_id"]}
+            block_res = self.client.post(
+                "/api/block",
+                json={"blocked_session_id": p2["session_id"]},
+                cookies={"mecognito_guest": t1},
             )
             self.assertEqual(block_res.status_code, 200)
             self.assertEqual(ws1.receive_json()["event"], "chat_ended")
@@ -119,18 +177,19 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             self.assertEqual(left["event"], "partner_left")
             self.assertEqual(left["reason"], "blocked")
 
-            # Both rejoin queue -> must NOT match each other
             ws1.send_json({"event": "join_queue"})
             self.assertEqual(ws1.receive_json()["event"], "queue_joined")
             ws2.send_json({"event": "join_queue"})
             self.assertEqual(ws2.receive_json()["event"], "queue_joined")
 
     def test_message_rate_limit(self) -> None:
-        c1, _ = self._create_client()
-        c2, _ = self._create_client()
+        t1, _ = self._create_user()
+        t2, _ = self._create_user()
 
-        with c1.websocket_connect("/ws/chat") as ws1, c2.websocket_connect(
-            "/ws/chat"
+        with self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t1}
+        ) as ws1, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t2}
         ) as ws2:
             ws1.receive_json()
             ws2.receive_json()

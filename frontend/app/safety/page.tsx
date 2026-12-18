@@ -72,12 +72,12 @@ export default function SafetyPage() {
 
           <div>
             <h3 className="font-semibold text-white">
-              2. Ephemeral Conversations
+              2. Stored Conversations &amp; Moderation
             </h3>
             <p className="mt-1 text-slate-400">
-              Ordinary chat messages are relayed in real time and are not stored
-              indefinitely. Limited message context may only be retained when an
-              abuse report is submitted for moderation review.
+              Chat messages are stored in the platform database linked only to
+              your temporary anonymous session ID and conversation ID so
+              conversations and abuse reports can be reviewed for safety.
             </p>
           </div>
 

@@ -4,6 +4,9 @@ frontend/.next/
 frontend/out/
 backend/venv/
 backend/.venv/
+backend/*.db
+*.db
+*.sqlite*
 __pycache__/
 *.py[cod]
 

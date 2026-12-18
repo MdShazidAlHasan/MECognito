@@ -3,6 +3,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import secrets
+import threading
 import time
 from fastapi import WebSocket, status
 
@@ -30,7 +31,7 @@ class MatchmakingManager:
     """Coordinates live WebSocket connections, interest-aware queuing, and 1-to-1 relay."""
 
     def __init__(self) -> None:
-        self._lock = asyncio.Lock()
+        self._lock = threading.Lock()
         self._connections: dict[str, ConnectionInfo] = {}
         self._waiting_queue: list[str] = []
         self._pairs: dict[str, tuple[str, str]] = {}
@@ -70,11 +71,11 @@ class MatchmakingManager:
         session_id: str,
         reason: str,
         notify_self: bool = False,
-    ) -> list[tuple[WebSocket, dict]]:
+    ) -> tuple[list[tuple[WebSocket, dict]], str | None]:
         outbound: list[tuple[WebSocket, dict]] = []
         pair = self._pairs.pop(session_id, None)
         if not pair:
-            return outbound
+            return outbound, None
 
         partner_id, conversation_id = pair
         self._pairs.pop(partner_id, None)
@@ -108,20 +109,30 @@ class MatchmakingManager:
                     },
                 )
             )
-        return outbound
+        return outbound, conversation_id
 
-    def _pick_candidate_locked(self, seeker: ConnectionInfo) -> str | None:
+    async def _close_conversations(
+        self, ended_conversations: list[tuple[str, str]]
+    ) -> None:
+        for conv_id, reason in ended_conversations:
+            await asyncio.to_thread(session_store.end_conversation, conv_id, reason)
+
+    def _pick_candidate_locked(
+        self, seeker: ConnectionInfo, blocked_ids: set[str]
+    ) -> str | None:
         seeker_interests = {item.lower() for item in seeker.record.interests}
         best_candidate: str | None = None
         best_score: tuple[int, int] = (-1, -1)
 
         for candidate_id in self._waiting_queue:
-            if candidate_id == seeker.session_id or candidate_id in self._pairs:
+            if (
+                candidate_id == seeker.session_id
+                or candidate_id in self._pairs
+                or candidate_id in blocked_ids
+            ):
                 continue
             candidate = self._connections.get(candidate_id)
             if not candidate:
-                continue
-            if session_store.is_blocked(seeker.session_id, candidate_id):
                 continue
 
             candidate_interests = {item.lower() for item in candidate.record.interests}
@@ -135,68 +146,107 @@ class MatchmakingManager:
 
         return best_candidate
 
-    def _enqueue_or_match_locked(self, seeker_id: str) -> list[tuple[WebSocket, dict]]:
-        seeker = self._connections.get(seeker_id)
-        if not seeker:
-            return []
+    async def _enqueue_or_match(self, seeker_id: str) -> None:
+        outbound: list[tuple[WebSocket, dict]] = []
+        created_conv: tuple[str, str, str] | None = None
 
-        candidate_id = self._pick_candidate_locked(seeker)
-        if candidate_id:
-            self._remove_from_queue_locked(seeker_id)
-            self._remove_from_queue_locked(candidate_id)
-            partner = self._connections[candidate_id]
-            conversation_id = f"conv_{secrets.token_hex(8)}"
+        # Pre-check block relationships against waiting queue outside lock
+        with self._lock:
+            waiting_snapshot = list(self._waiting_queue)
 
-            self._pairs[seeker_id] = (candidate_id, conversation_id)
-            self._pairs[candidate_id] = (seeker_id, conversation_id)
+        blocked_ids: set[str] = set()
+        for candidate_id in waiting_snapshot:
+            if candidate_id != seeker_id:
+                is_blk = await asyncio.to_thread(
+                    session_store.is_blocked, seeker_id, candidate_id
+                )
+                if is_blk:
+                    blocked_ids.add(candidate_id)
 
-            shared_for_seeker = self._shared_interests(seeker.record, partner.record)
-            shared_for_partner = self._shared_interests(partner.record, seeker.record)
+        with self._lock:
+            seeker = self._connections.get(seeker_id)
+            if not seeker or seeker_id in self._pairs:
+                return
 
-            return [
-                (
-                    seeker.websocket,
-                    {
-                        "event": "matched",
-                        "conversation_id": conversation_id,
-                        "partner": self._partner_payload(partner.record, shared_for_seeker),
-                    },
-                ),
-                (
-                    partner.websocket,
-                    {
-                        "event": "matched",
-                        "conversation_id": conversation_id,
-                        "partner": self._partner_payload(seeker.record, shared_for_partner),
-                    },
-                ),
-            ]
+            candidate_id = self._pick_candidate_locked(seeker, blocked_ids)
+            if candidate_id:
+                self._remove_from_queue_locked(seeker_id)
+                self._remove_from_queue_locked(candidate_id)
+                partner = self._connections[candidate_id]
+                conversation_id = f"conv_{secrets.token_hex(8)}"
 
-        if seeker_id not in self._waiting_queue:
-            self._waiting_queue.append(seeker_id)
+                self._pairs[seeker_id] = (candidate_id, conversation_id)
+                self._pairs[candidate_id] = (seeker_id, conversation_id)
+                created_conv = (conversation_id, seeker_id, candidate_id)
 
-        return [
-            (
-                seeker.websocket,
-                {
-                    "event": "queue_joined",
-                    "waiting_count": len(self._waiting_queue),
-                },
-            )
-        ]
+                shared_for_seeker = self._shared_interests(
+                    seeker.record, partner.record
+                )
+                shared_for_partner = self._shared_interests(
+                    partner.record, seeker.record
+                )
+                outbound = [
+                    (
+                        seeker.websocket,
+                        {
+                            "event": "matched",
+                            "conversation_id": conversation_id,
+                            "partner": self._partner_payload(
+                                partner.record, shared_for_seeker
+                            ),
+                        },
+                    ),
+                    (
+                        partner.websocket,
+                        {
+                            "event": "matched",
+                            "conversation_id": conversation_id,
+                            "partner": self._partner_payload(
+                                seeker.record, shared_for_partner
+                            ),
+                        },
+                    ),
+                ]
+            else:
+                if seeker_id not in self._waiting_queue:
+                    self._waiting_queue.append(seeker_id)
+                outbound = [
+                    (
+                        seeker.websocket,
+                        {
+                            "event": "queue_joined",
+                            "waiting_count": len(self._waiting_queue),
+                        },
+                    )
+                ]
+
+        if created_conv:
+            await asyncio.to_thread(session_store.create_conversation, *created_conv)
+
+        await self._send_batch(outbound)
+
+    async def refresh_record(self, record: GuestRecord) -> None:
+        with self._lock:
+            conn = self._connections.get(record.session_id)
+            if conn:
+                conn.record = record
 
     async def connect(self, record: GuestRecord, websocket: WebSocket) -> None:
         await websocket.accept()
         old_ws: WebSocket | None = None
         outbound: list[tuple[WebSocket, dict]] = []
+        ended: list[tuple[str, str]] = []
 
-        async with self._lock:
+        with self._lock:
             existing = self._connections.get(record.session_id)
             if existing and existing.websocket is not websocket:
                 self._remove_from_queue_locked(record.session_id)
-                outbound.extend(
-                    self._unpair_locked(record.session_id, reason="disconnected")
+                unpair_msgs, conv_id = self._unpair_locked(
+                    record.session_id, reason="disconnected"
                 )
+                outbound.extend(unpair_msgs)
+                if conv_id:
+                    ended.append((conv_id, "disconnected"))
                 old_ws = existing.websocket
 
             self._connections[record.session_id] = ConnectionInfo(
@@ -211,6 +261,7 @@ class MatchmakingManager:
             except Exception:
                 pass
 
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
         await self._send_batch(
             [
@@ -228,24 +279,32 @@ class MatchmakingManager:
 
     async def disconnect_socket(self, session_id: str, websocket: WebSocket) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        ended: list[tuple[str, str]] = []
+
+        with self._lock:
             current = self._connections.get(session_id)
             if not current or current.websocket is not websocket:
                 return
             self._remove_from_queue_locked(session_id)
-            outbound.extend(self._unpair_locked(session_id, reason="disconnected"))
+            unpair_msgs, conv_id = self._unpair_locked(session_id, reason="disconnected")
+            outbound.extend(unpair_msgs)
+            if conv_id:
+                ended.append((conv_id, "disconnected"))
             self._connections.pop(session_id, None)
 
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
 
     async def join_queue(self, session_id: str) -> None:
-        outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        error_msg: list[tuple[WebSocket, dict]] = []
+        should_match = False
+
+        with self._lock:
             conn = self._connections.get(session_id)
             if not conn:
                 return
             if session_id in self._pairs:
-                outbound.append(
+                error_msg.append(
                     (
                         conn.websocket,
                         {"event": "error", "message": "Already in an active conversation."},
@@ -257,7 +316,7 @@ class MatchmakingManager:
                     session_id not in self._waiting_queue
                     and now - conn.last_queue_join < QUEUE_COOLDOWN_SECONDS
                 ):
-                    outbound.append(
+                    error_msg.append(
                         (
                             conn.websocket,
                             {"event": "error", "message": "Please wait a moment before re-queuing."},
@@ -265,13 +324,23 @@ class MatchmakingManager:
                     )
                 else:
                     conn.last_queue_join = now
-                    outbound.extend(self._enqueue_or_match_locked(session_id))
+                    should_match = True
 
-        await self._send_batch(outbound)
+        if error_msg:
+            await self._send_batch(error_msg)
+            return
+
+        if should_match:
+            fresh_record = await asyncio.to_thread(
+                session_store.get_by_session_id, session_id
+            )
+            if fresh_record:
+                await self.refresh_record(fresh_record)
+            await self._enqueue_or_match(session_id)
 
     async def leave_queue(self, session_id: str) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        with self._lock:
             conn = self._connections.get(session_id)
             self._remove_from_queue_locked(session_id)
             if conn:
@@ -281,47 +350,70 @@ class MatchmakingManager:
 
     async def next_stranger(self, session_id: str) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        ended: list[tuple[str, str]] = []
+        should_match = False
+
+        with self._lock:
             conn = self._connections.get(session_id)
             if not conn:
                 return
-            outbound.extend(self._unpair_locked(session_id, reason="next"))
+            unpair_msgs, conv_id = self._unpair_locked(session_id, reason="next")
+            outbound.extend(unpair_msgs)
+            if conv_id:
+                ended.append((conv_id, "next"))
             conn.last_queue_join = time.monotonic()
-            outbound.extend(self._enqueue_or_match_locked(session_id))
+            should_match = True
 
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
+
+        if should_match:
+            await self._enqueue_or_match(session_id)
 
     async def disconnect_chat(self, session_id: str) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        ended: list[tuple[str, str]] = []
+
+        with self._lock:
             conn = self._connections.get(session_id)
             self._remove_from_queue_locked(session_id)
-            outbound.extend(
-                self._unpair_locked(session_id, reason="disconnected", notify_self=True)
+            unpair_msgs, conv_id = self._unpair_locked(
+                session_id, reason="disconnected", notify_self=True
             )
+            outbound.extend(unpair_msgs)
+            if conv_id:
+                ended.append((conv_id, "disconnected"))
             if conn and not outbound:
                 outbound.append((conn.websocket, {"event": "queue_left"}))
 
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
 
     async def end_pair_if_active(
         self, session_a: str, session_b: str, reason: str = "blocked"
     ) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        ended: list[tuple[str, str]] = []
+
+        with self._lock:
             pair = self._pairs.get(session_a)
             if pair and pair[0] == session_b:
-                outbound.extend(
-                    self._unpair_locked(session_a, reason=reason, notify_self=True)
+                unpair_msgs, conv_id = self._unpair_locked(
+                    session_a, reason=reason, notify_self=True
                 )
+                outbound.extend(unpair_msgs)
+                if conv_id:
+                    ended.append((conv_id, reason))
 
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
 
     async def send_message(self, session_id: str, raw_content: str) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
+        to_persist: tuple[str, str, str, str, datetime] | None = None
         content = raw_content.strip()
 
-        async with self._lock:
+        with self._lock:
             conn = self._connections.get(session_id)
             if not conn:
                 return
@@ -345,10 +437,10 @@ class MatchmakingManager:
                     (conn.websocket, {"event": "error", "message": "Not connected to a stranger."})
                 )
             else:
-                now = time.monotonic()
+                now_mono = time.monotonic()
                 while (
                     conn.msg_timestamps
-                    and now - conn.msg_timestamps[0] > RATE_LIMIT_WINDOW_SECONDS
+                    and now_mono - conn.msg_timestamps[0] > RATE_LIMIT_WINDOW_SECONDS
                 ):
                     conn.msg_timestamps.popleft()
 
@@ -363,8 +455,17 @@ class MatchmakingManager:
                         )
                     )
                 else:
-                    conn.msg_timestamps.append(now)
+                    conn.msg_timestamps.append(now_mono)
                     partner_id, conversation_id = self._pairs[session_id]
+                    msg_id = f"msg_{secrets.token_hex(6)}"
+                    created_at = datetime.now(timezone.utc)
+                    to_persist = (
+                        msg_id,
+                        conversation_id,
+                        session_id,
+                        content,
+                        created_at,
+                    )
                     partner = self._connections.get(partner_id)
                     if partner:
                         outbound.append(
@@ -372,20 +473,23 @@ class MatchmakingManager:
                                 partner.websocket,
                                 {
                                     "event": "message",
-                                    "id": f"msg_{secrets.token_hex(6)}",
+                                    "id": msg_id,
                                     "conversation_id": conversation_id,
                                     "sender_session_id": session_id,
                                     "content": content,
-                                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                                    "timestamp": created_at.isoformat(),
                                 },
                             )
                         )
+
+        if to_persist:
+            await asyncio.to_thread(session_store.save_message, *to_persist)
 
         await self._send_batch(outbound)
 
     async def relay_typing(self, session_id: str, is_typing: bool) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
-        async with self._lock:
+        with self._lock:
             pair = self._pairs.get(session_id)
             if pair:
                 partner = self._connections.get(pair[0])

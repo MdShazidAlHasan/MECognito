@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.guest import get_current_guest
@@ -23,7 +24,9 @@ async def block_visitor(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot block your own session",
         )
-    session_store.add_block(record.session_id, payload.blocked_session_id)
+    await asyncio.to_thread(
+        session_store.add_block, record.session_id, payload.blocked_session_id
+    )
     await matchmaking_manager.end_pair_if_active(
         record.session_id, payload.blocked_session_id, reason="blocked"
     )
@@ -31,7 +34,7 @@ async def block_visitor(
 
 
 @router.post("/reports", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
-async def report_visitor(
+def report_visitor(
     payload: ReportRequest,
     record: GuestRecord = Depends(get_current_guest),
 ) -> ReportResponse:

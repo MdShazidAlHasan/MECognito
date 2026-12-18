@@ -2,8 +2,17 @@ import hashlib
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from sqlalchemy import or_, select
 
 from app.config import settings
+from app.db import get_db_session
+from app.models import (
+    BlockModel,
+    ConversationModel,
+    GuestSessionModel,
+    MessageModel,
+    ReportModel,
+)
 
 ADJECTIVES = [
     "Midnight",
@@ -34,6 +43,12 @@ NOUNS = [
 AVATARS = ["🦉", "🐼", "🦊", "🦅", "🐈‍⬛", "🐙", "🐢", "🦋", "🐋", "🦄"]
 
 
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 @dataclass
 class GuestRecord:
     session_id: str
@@ -48,13 +63,8 @@ class GuestRecord:
     interests: list[str] = field(default_factory=list)
 
 
-class InMemorySessionStore:
-    """Temporary in-memory session & moderation store until PostgreSQL is wired."""
-
-    def __init__(self) -> None:
-        self._by_token_hash: dict[str, GuestRecord] = {}
-        self._blocks: dict[str, set[str]] = {}
-        self._reports: list[dict] = []
+class DatabaseSessionStore:
+    """SQLAlchemy-backed store for guest sessions, conversations, messages, and moderation."""
 
     @staticmethod
     def hash_token(raw_token: str) -> str:
@@ -66,37 +76,72 @@ class InMemorySessionStore:
         avatar = secrets.choice(AVATARS)
         return name, avatar
 
+    @staticmethod
+    def _to_record(model: GuestSessionModel) -> GuestRecord:
+        return GuestRecord(
+            session_id=model.session_id,
+            token_hash=model.token_hash,
+            anonymous_name=model.anonymous_name,
+            avatar=model.avatar,
+            department=model.department,
+            batch=model.batch,
+            interests=list(model.interests or []),
+            created_at=_ensure_utc(model.created_at),
+            expires_at=_ensure_utc(model.expires_at),
+            last_seen=_ensure_utc(model.last_seen),
+        )
+
     def create_session(self) -> tuple[str, GuestRecord]:
         raw_token = secrets.token_urlsafe(32)
         token_hash = self.hash_token(raw_token)
         now = datetime.now(timezone.utc)
         expires_at = now + timedelta(hours=settings.session_ttl_hours)
         name, avatar = self._generate_identity()
-        record = GuestRecord(
-            session_id=f"gs_{secrets.token_hex(8)}",
-            token_hash=token_hash,
-            anonymous_name=name,
-            avatar=avatar,
-            created_at=now,
-            expires_at=expires_at,
-            last_seen=now,
-        )
-        self._by_token_hash[token_hash] = record
-        return raw_token, record
+        session_id = f"gs_{secrets.token_hex(8)}"
+
+        with get_db_session() as db:
+            model = GuestSessionModel(
+                session_id=session_id,
+                token_hash=token_hash,
+                anonymous_name=name,
+                avatar=avatar,
+                interests=[],
+                created_at=now,
+                expires_at=expires_at,
+                last_seen=now,
+            )
+            db.add(model)
+            db.commit()
+            db.refresh(model)
+            return raw_token, self._to_record(model)
 
     def get_by_token(self, raw_token: str | None) -> GuestRecord | None:
         if not raw_token:
             return None
         token_hash = self.hash_token(raw_token)
-        record = self._by_token_hash.get(token_hash)
-        if not record:
-            return None
         now = datetime.now(timezone.utc)
-        if record.expires_at <= now:
-            self._by_token_hash.pop(token_hash, None)
-            return None
-        record.last_seen = now
-        return record
+
+        with get_db_session() as db:
+            model = db.scalar(
+                select(GuestSessionModel).where(
+                    GuestSessionModel.token_hash == token_hash
+                )
+            )
+            if not model:
+                return None
+            if _ensure_utc(model.expires_at) <= now:
+                db.delete(model)
+                db.commit()
+                return None
+            model.last_seen = now
+            db.commit()
+            db.refresh(model)
+            return self._to_record(model)
+
+    def get_by_session_id(self, session_id: str) -> GuestRecord | None:
+        with get_db_session() as db:
+            model = db.get(GuestSessionModel, session_id)
+            return self._to_record(model) if model else None
 
     def update_profile(
         self,
@@ -105,24 +150,54 @@ class InMemorySessionStore:
         batch: str | None,
         interests: list[str] | None,
     ) -> GuestRecord:
-        if department is not None:
-            record.department = department.strip() or None
-        if batch is not None:
-            record.batch = batch.strip() or None
-        if interests is not None:
-            cleaned = [item.strip() for item in interests if item.strip()]
-            record.interests = list(dict.fromkeys(cleaned))[:8]
-        return record
+        with get_db_session() as db:
+            model = db.get(GuestSessionModel, record.session_id)
+            if not model:
+                return record
+            if department is not None:
+                model.department = department.strip() or None
+            if batch is not None:
+                model.batch = batch.strip() or None
+            if interests is not None:
+                cleaned = [item.strip() for item in interests if item.strip()]
+                model.interests = list(dict.fromkeys(cleaned))[:8]
+            db.commit()
+            db.refresh(model)
+            return self._to_record(model)
 
     def add_block(self, blocker_id: str, blocked_id: str) -> None:
-        self._blocks.setdefault(blocker_id, set()).add(blocked_id)
+        with get_db_session() as db:
+            existing = db.scalar(
+                select(BlockModel).where(
+                    BlockModel.blocker_session_id == blocker_id,
+                    BlockModel.blocked_session_id == blocked_id,
+                )
+            )
+            if existing:
+                return
+            db.add(
+                BlockModel(
+                    blocker_session_id=blocker_id,
+                    blocked_session_id=blocked_id,
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
 
     def is_blocked(self, session_a: str, session_b: str) -> bool:
         """Return True if either session has blocked the other."""
-        return (
-            session_b in self._blocks.get(session_a, set())
-            or session_a in self._blocks.get(session_b, set())
-        )
+        with get_db_session() as db:
+            row = db.scalar(
+                select(BlockModel.id).where(
+                    or_(
+                        (BlockModel.blocker_session_id == session_a)
+                        & (BlockModel.blocked_session_id == session_b),
+                        (BlockModel.blocker_session_id == session_b)
+                        & (BlockModel.blocked_session_id == session_a),
+                    )
+                )
+            )
+            return row is not None
 
     def add_report(
         self,
@@ -132,18 +207,105 @@ class InMemorySessionStore:
         reason: str,
         description: str | None,
     ) -> dict:
-        entry = {
-            "id": f"rep_{secrets.token_hex(6)}",
+        report_id = f"rep_{secrets.token_hex(6)}"
+        now = datetime.now(timezone.utc)
+        clean_reason = reason.strip()
+        clean_desc = description.strip() if description else None
+
+        with get_db_session() as db:
+            model = ReportModel(
+                id=report_id,
+                reporter_session_id=reporter_id,
+                reported_session_id=reported_id,
+                conversation_id=conversation_id,
+                reason=clean_reason,
+                description=clean_desc,
+                status="pending",
+                created_at=now,
+            )
+            db.add(model)
+            db.commit()
+
+        return {
+            "id": report_id,
             "reporter_session_id": reporter_id,
             "reported_session_id": reported_id,
             "conversation_id": conversation_id,
-            "reason": reason.strip(),
-            "description": description.strip() if description else None,
-            "created_at": datetime.now(timezone.utc),
+            "reason": clean_reason,
+            "description": clean_desc,
+            "created_at": now,
             "status": "pending",
         }
-        self._reports.append(entry)
-        return entry
+
+    def create_conversation(
+        self, conversation_id: str, participant_a: str, participant_b: str
+    ) -> None:
+        with get_db_session() as db:
+            db.add(
+                ConversationModel(
+                    id=conversation_id,
+                    participant_a=participant_a,
+                    participant_b=participant_b,
+                    started_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
+
+    def end_conversation(self, conversation_id: str, reason: str) -> None:
+        with get_db_session() as db:
+            conv = db.get(ConversationModel, conversation_id)
+            if conv and conv.ended_at is None:
+                conv.ended_at = datetime.now(timezone.utc)
+                conv.end_reason = reason
+                db.commit()
+
+    def save_message(
+        self,
+        message_id: str,
+        conversation_id: str,
+        sender_session_id: str,
+        content: str,
+        created_at: datetime,
+    ) -> None:
+        with get_db_session() as db:
+            db.add(
+                MessageModel(
+                    id=message_id,
+                    conversation_id=conversation_id,
+                    sender_session_id=sender_session_id,
+                    content=content,
+                    created_at=created_at,
+                )
+            )
+            db.commit()
+
+    def get_conversation_messages(
+        self, conversation_id: str, requester_session_id: str
+    ) -> list[dict] | None:
+        """Return messages for a conversation if requester is a participant, else None."""
+        with get_db_session() as db:
+            conv = db.get(ConversationModel, conversation_id)
+            if not conv or requester_session_id not in (
+                conv.participant_a,
+                conv.participant_b,
+            ):
+                return None
+
+            rows = db.scalars(
+                select(MessageModel)
+                .where(MessageModel.conversation_id == conversation_id)
+                .order_by(MessageModel.created_at.asc())
+            ).all()
+            return [
+                {
+                    "id": row.id,
+                    "conversation_id": row.conversation_id,
+                    "sender_session_id": row.sender_session_id,
+                    "content": row.content,
+                    "created_at": _ensure_utc(row.created_at).isoformat(),
+                }
+                for row in rows
+            ]
 
 
-session_store = InMemorySessionStore()
+session_store = DatabaseSessionStore()
