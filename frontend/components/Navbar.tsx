@@ -54,7 +54,7 @@ export function Navbar() {
           className="flex items-center gap-2.5 text-slate-100 hover:opacity-90 transition-opacity"
         >
           <Image
-            src="/logo-icon.png"
+            src="/brand-logo.png"
             alt="MECognito logo"
             width={40}
             height={32}

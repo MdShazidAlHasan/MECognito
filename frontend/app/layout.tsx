@@ -17,9 +17,6 @@ export const metadata: Metadata = {
   title: "MECognito — Stay unknown. Feel connected.",
   description:
     "Anonymous, real-time 1-to-1 chat platform for the Mymensingh Engineering College community.",
-  icons: {
-    icon: "/logo-icon.png",
-  },
 };
 
 export default function RootLayout({
