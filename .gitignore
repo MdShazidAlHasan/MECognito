@@ -21,3 +21,5 @@ frontend/.env.local
 Thumbs.db
 .vscode/
 .idea/
+.fastapicloud/
+**/.fastapicloud/
