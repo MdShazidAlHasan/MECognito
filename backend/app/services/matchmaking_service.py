@@ -7,12 +7,29 @@ import threading
 import time
 from fastapi import WebSocket, status
 
+from app.services.poll_catalog import POLLS
+from app.services.profanity import censor_message
 from app.services.session_service import GuestRecord, session_store
 
 MAX_MESSAGE_LENGTH = 1000
 RATE_LIMIT_WINDOW_SECONDS = 5.0
 RATE_LIMIT_MAX_MESSAGES = 10
 QUEUE_COOLDOWN_SECONDS = 0.35
+POLL_MIN_MESSAGES = 10
+POLL_MAX_MESSAGES = 40
+
+
+def _random_poll_interval() -> int:
+    return POLL_MIN_MESSAGES + secrets.randbelow(POLL_MAX_MESSAGES - POLL_MIN_MESSAGES + 1)
+
+
+@dataclass
+class ConversationPollState:
+    """Tracks message count and upcoming random poll trigger for a conversation."""
+
+    message_count: int = 0
+    next_poll_at: int = field(default_factory=_random_poll_interval)
+    shown_poll_ids: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -35,6 +52,7 @@ class MatchmakingManager:
         self._connections: dict[str, ConnectionInfo] = {}
         self._waiting_queue: list[str] = []
         self._pairs: dict[str, tuple[str, str]] = {}
+        self._conv_state: dict[str, ConversationPollState] = {}
 
     @staticmethod
     def _partner_payload(record: GuestRecord, shared_interests: list[str]) -> dict:
@@ -79,6 +97,7 @@ class MatchmakingManager:
 
         partner_id, conversation_id = pair
         self._pairs.pop(partner_id, None)
+        self._conv_state.pop(conversation_id, None)
 
         self_conn = self._connections.get(session_id)
         partner_conn = self._connections.get(partner_id)
@@ -177,6 +196,7 @@ class MatchmakingManager:
 
                 self._pairs[seeker_id] = (candidate_id, conversation_id)
                 self._pairs[candidate_id] = (seeker_id, conversation_id)
+                self._conv_state[conversation_id] = ConversationPollState()
                 created_conv = (conversation_id, seeker_id, candidate_id)
 
                 shared_for_seeker = self._shared_interests(
@@ -411,7 +431,8 @@ class MatchmakingManager:
     async def send_message(self, session_id: str, raw_content: str) -> None:
         outbound: list[tuple[WebSocket, dict]] = []
         to_persist: tuple[str, str, str, str, datetime] | None = None
-        content = raw_content.strip()
+        poll_to_emit: tuple[str, int, str, str] | None = None
+        content = censor_message(raw_content.strip())
 
         with self._lock:
             conn = self._connections.get(session_id)
@@ -422,7 +443,7 @@ class MatchmakingManager:
                 outbound.append(
                     (conn.websocket, {"event": "error", "message": "Message cannot be empty."})
                 )
-            elif len(content) > MAX_MESSAGE_LENGTH:
+            elif len(raw_content.strip()) > MAX_MESSAGE_LENGTH:
                 outbound.append(
                     (
                         conn.websocket,
@@ -482,8 +503,95 @@ class MatchmakingManager:
                             )
                         )
 
+                    conv_state = self._conv_state.setdefault(
+                        conversation_id, ConversationPollState()
+                    )
+                    conv_state.message_count += 1
+                    if conv_state.message_count >= conv_state.next_poll_at:
+                        conv_state.next_poll_at = (
+                            conv_state.message_count + _random_poll_interval()
+                        )
+                        available = [
+                            p for p in POLLS if p.id not in conv_state.shown_poll_ids
+                        ] or list(POLLS)
+                        chosen = secrets.choice(available)
+                        conv_state.shown_poll_ids.append(chosen.id)
+                        poll_to_emit = (
+                            conversation_id,
+                            chosen.id,
+                            session_id,
+                            partner_id,
+                        )
+
         if to_persist:
             await asyncio.to_thread(session_store.save_message, *to_persist)
+
+        if poll_to_emit:
+            conv_id, poll_id, sender_id, partner_id = poll_to_emit
+            poll_event_id = f"conv_poll_{secrets.token_hex(6)}"
+            sender_poll, partner_poll = await asyncio.gather(
+                asyncio.to_thread(session_store.get_poll_by_id, poll_id, sender_id),
+                asyncio.to_thread(session_store.get_poll_by_id, poll_id, partner_id),
+            )
+            with self._lock:
+                sender_conn = self._connections.get(sender_id)
+                partner_conn = self._connections.get(partner_id)
+                if sender_conn and sender_poll:
+                    outbound.append(
+                        (
+                            sender_conn.websocket,
+                            {
+                                "event": "poll",
+                                "id": poll_event_id,
+                                "conversation_id": conv_id,
+                                "poll": sender_poll,
+                            },
+                        )
+                    )
+                if partner_conn and partner_poll:
+                    outbound.append(
+                        (
+                            partner_conn.websocket,
+                            {
+                                "event": "poll",
+                                "id": poll_event_id,
+                                "conversation_id": conv_id,
+                                "poll": partner_poll,
+                            },
+                        )
+                    )
+
+        await self._send_batch(outbound)
+
+    async def broadcast_poll_update(
+        self,
+        poll_id: int,
+        voter_session_id: str,
+        votes_a: int,
+        votes_b: int,
+        total_votes: int,
+    ) -> None:
+        """Notify an active chat partner when the other participant votes on a poll."""
+        outbound: list[tuple[WebSocket, dict]] = []
+        with self._lock:
+            pair = self._pairs.get(voter_session_id)
+            if pair:
+                partner_id, conv_id = pair
+                partner = self._connections.get(partner_id)
+                if partner:
+                    outbound.append(
+                        (
+                            partner.websocket,
+                            {
+                                "event": "poll_update",
+                                "conversation_id": conv_id,
+                                "poll_id": poll_id,
+                                "votes_a": votes_a,
+                                "votes_b": votes_b,
+                                "total_votes": total_votes,
+                            },
+                        )
+                    )
 
         await self._send_batch(outbound)
 

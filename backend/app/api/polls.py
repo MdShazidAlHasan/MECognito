@@ -54,4 +54,11 @@ async def vote_on_poll(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Poll not found",
         )
+    await matchmaking_manager.broadcast_poll_update(
+        poll_id=poll_id,
+        voter_session_id=record.session_id,
+        votes_a=updated["votes_a"],
+        votes_b=updated["votes_b"],
+        total_votes=updated["total_votes"],
+    )
     return PollOut(**updated)

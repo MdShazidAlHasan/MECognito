@@ -50,6 +50,7 @@ class MatchmakingWebSocketTests(unittest.TestCase):
         matchmaking_manager._connections.clear()
         matchmaking_manager._waiting_queue.clear()
         matchmaking_manager._pairs.clear()
+        matchmaking_manager._conv_state.clear()
 
     def _create_user(
         self, interests: list[str] | None = None, department: str | None = None
@@ -306,6 +307,100 @@ class MatchmakingWebSocketTests(unittest.TestCase):
         self.assertEqual(vote1_change.json()["votes_b"], 2)
         self.assertEqual(vote1_change.json()["total_votes"], 2)
         self.assertEqual(vote1_change.json()["user_choice"], "B")
+
+    def test_profanity_filter_censors_entire_message_without_false_positives(self) -> None:
+        t1, p1 = self._create_user()
+        t2, _ = self._create_user()
+
+        with self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t1}
+        ) as ws1, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t2}
+        ) as ws2:
+            ws1.receive_json()
+            ws2.receive_json()
+            ws1.send_json({"event": "join_queue"})
+            ws1.receive_json()
+            ws2.send_json({"event": "join_queue"})
+            m1 = ws1.receive_json()
+            ws2.receive_json()
+            conv_id = m1["conversation_id"]
+
+            for bad in [
+                "Shala ki obostha",
+                "তুই একটা হারামি",
+                "শুয়োরের বাচ্চা",
+                "what the hell bro",
+                "Fuck off now",
+                "বাল",
+            ]:
+                ws1.send_json({"event": "send_message", "content": bad})
+                relayed = ws2.receive_json()
+                self.assertEqual(relayed["event"], "message")
+                self.assertEqual(relayed["content"], "****")
+
+            for clean in ["Hello stranger", "Let us play football", "বালতি আর বালিশ"]:
+                ws1.send_json({"event": "send_message", "content": clean})
+                relayed = ws2.receive_json()
+                self.assertEqual(relayed["event"], "message")
+                self.assertEqual(relayed["content"], clean)
+
+        hist = self.client.get(
+            f"/api/conversations/{conv_id}/messages",
+            headers={"Authorization": f"Bearer {t1}"},
+        )
+        self.assertEqual(hist.status_code, 200)
+        hist_items = hist.json()
+        contents = [m["content"] for m in hist_items]
+        self.assertEqual(contents[:6], ["****"] * 6)
+        self.assertEqual(contents[6:], ["Hello stranger", "Let us play football", "বালতি আর বালিশ"])
+        self.assertEqual(p1["session_id"], hist_items[0]["sender_session_id"])
+
+    def test_shared_poll_appears_for_both_participants_after_threshold(self) -> None:
+        t1, _ = self._create_user()
+        t2, _ = self._create_user()
+
+        with self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t1}
+        ) as ws1, self.client.websocket_connect(
+            "/ws/chat", cookies={"mecognito_guest": t2}
+        ) as ws2:
+            ws1.receive_json()
+            ws2.receive_json()
+            ws1.send_json({"event": "join_queue"})
+            ws1.receive_json()
+            ws2.send_json({"event": "join_queue"})
+            m1 = ws1.receive_json()
+            ws2.receive_json()
+            conv_id = m1["conversation_id"]
+
+            # Force deterministic threshold of 3 messages (10..40 in production)
+            matchmaking_manager._conv_state[conv_id].next_poll_at = 3
+
+            for idx in range(3):
+                ws1.send_json({"event": "send_message", "content": f"hi {idx}"})
+                msg = ws2.receive_json()
+                self.assertEqual(msg["event"], "message")
+
+            poll_evt_1 = ws1.receive_json()
+            poll_evt_2 = ws2.receive_json()
+            self.assertEqual(poll_evt_1["event"], "poll")
+            self.assertEqual(poll_evt_2["event"], "poll")
+            self.assertEqual(poll_evt_1["id"], poll_evt_2["id"])
+            self.assertEqual(poll_evt_1["poll"]["id"], poll_evt_2["poll"]["id"])
+
+            vote_res = self.client.post(
+                f"/api/polls/{poll_evt_1['poll']['id']}/vote",
+                json={"choice": "A"},
+                headers={"Authorization": f"Bearer {t1}"},
+            )
+            self.assertEqual(vote_res.status_code, 200)
+
+            upd_evt_2 = ws2.receive_json()
+            self.assertEqual(upd_evt_2["event"], "poll_update")
+            self.assertEqual(upd_evt_2["poll_id"], poll_evt_1["poll"]["id"])
+            self.assertEqual(upd_evt_2["votes_a"], 1)
+            self.assertEqual(upd_evt_2["total_votes"], 1)
 
 
 if __name__ == "__main__":

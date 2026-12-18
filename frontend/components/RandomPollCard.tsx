@@ -7,53 +7,52 @@ import { PollData } from "@/types";
 
 interface RandomPollCardProps {
   compact?: boolean;
-  excludeId?: number;
-  onLoaded?: (pollId: number) => void;
+  pollData?: PollData;
+  onVoteUpdated?: (updated: PollData) => void;
 }
 
 export function RandomPollCard({
   compact = false,
-  excludeId,
-  onLoaded,
+  pollData,
+  onVoteUpdated,
 }: RandomPollCardProps) {
-  const [poll, setPoll] = useState<PollData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [internalPoll, setInternalPoll] = useState<PollData | null>(null);
+  const [loading, setLoading] = useState(!pollData);
   const [voting, setVoting] = useState(false);
 
-  const loadPoll = useCallback(
-    async (skipId?: number) => {
-      setLoading(true);
-      const data = await fetchRandomPoll(skipId);
-      setPoll(data);
-      if (data && onLoaded) {
-        onLoaded(data.id);
-      }
-      setLoading(false);
-    },
-    [onLoaded]
-  );
+  const isControlled = pollData !== undefined;
+  const poll = isControlled ? pollData : internalPoll;
+
+  const loadPoll = useCallback(async (skipId?: number) => {
+    setLoading(true);
+    const data = await fetchRandomPoll(skipId);
+    setInternalPoll(data);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
+    if (isControlled) return;
     let active = true;
-    fetchRandomPoll(excludeId).then((data) => {
+    fetchRandomPoll().then((data) => {
       if (!active) return;
-      setPoll(data);
-      if (data && onLoaded) {
-        onLoaded(data.id);
-      }
+      setInternalPoll(data);
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [excludeId, onLoaded]);
+  }, [isControlled]);
 
   async function handleVote(choice: "A" | "B") {
     if (!poll || voting) return;
     setVoting(true);
     const updated = await voteOnPoll(poll.id, choice);
     if (updated) {
-      setPoll(updated);
+      if (isControlled && onVoteUpdated) {
+        onVoteUpdated(updated);
+      } else {
+        setInternalPoll(updated);
+      }
     }
     setVoting(false);
   }
@@ -94,15 +93,17 @@ export function RandomPollCard({
           <span className="text-[11px] text-slate-400">{poll.category}</span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => loadPoll(poll.id)}
-          disabled={loading}
-          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition-colors"
-        >
-          <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-          Next Poll
-        </button>
+        {!isControlled && (
+          <button
+            type="button"
+            onClick={() => loadPoll(poll.id)}
+            disabled={loading}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
+            Next Poll
+          </button>
+        )}
       </div>
 
       <h3

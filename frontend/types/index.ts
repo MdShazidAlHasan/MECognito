@@ -58,6 +58,15 @@ export type ChatServerEvent =
       timestamp: string;
     }
   | { event: "typing"; is_typing: boolean }
+  | { event: "poll"; id: string; conversation_id: string; poll: PollData }
+  | {
+      event: "poll_update";
+      conversation_id: string;
+      poll_id: number;
+      votes_a: number;
+      votes_b: number;
+      total_votes: number;
+    }
   | { event: "partner_left"; conversation_id: string; reason: string }
   | { event: "chat_ended"; conversation_id: string; reason: string }
   | { event: "error"; message: string };
@@ -107,4 +116,4 @@ export interface StarterQuestion {
 
 export type ChatFeedItem =
   | { kind: "message"; id: string; message: ChatMessage }
-  | { kind: "poll"; id: string; excludeId?: number };
+  | { kind: "poll"; id: string; poll: PollData };

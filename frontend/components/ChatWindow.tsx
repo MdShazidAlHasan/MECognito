@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { censorMessage } from "@/data/profanity";
 import { getRandomStarterQuestion } from "@/data/prompts";
 import {
   clearStoredSessionToken,
@@ -33,6 +34,7 @@ import {
   GuestProfile,
   MatchStatus,
   PartnerInfo,
+  PollData,
   StarterQuestion,
 } from "@/types";
 import { AnonymousAvatar } from "./AnonymousAvatar";
@@ -61,10 +63,6 @@ function formatTimestamp(iso?: string): string {
   });
 }
 
-function randomPollInterval(): number {
-  return 10 + Math.floor(Math.random() * 31);
-}
-
 export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const router = useRouter();
   const [status, setStatus] = useState<MatchStatus>(
@@ -86,7 +84,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const [suggestedPrompt, setSuggestedPrompt] = useState<StarterQuestion>(() =>
     getRandomStarterQuestion()
   );
-  const [promptOpen, setPromptOpen] = useState(true);
+  const [promptOpen, setPromptOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingAutoJoinRef = useRef(autoStart);
@@ -94,29 +92,23 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const strangerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const outboundTypingIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
-  const chatMsgCountRef = useRef(0);
-  const nextPollAtRef = useRef(randomPollInterval());
-  const lastPollIdRef = useRef<number | undefined>(undefined);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
-  const handlePollLoaded = useCallback((pollId: number) => {
-    lastPollIdRef.current = pollId;
+  const appendChatMessage = useCallback((message: ChatMessage) => {
+    setFeedItems((prev) => [
+      ...prev,
+      { kind: "message", id: message.id, message },
+    ]);
   }, []);
 
-  const appendChatMessage = useCallback((message: ChatMessage) => {
-    chatMsgCountRef.current += 1;
-    const itemsToAppend: ChatFeedItem[] = [
-      { kind: "message", id: message.id, message },
-    ];
-    if (chatMsgCountRef.current >= nextPollAtRef.current) {
-      nextPollAtRef.current = chatMsgCountRef.current + randomPollInterval();
-      itemsToAppend.push({
-        kind: "poll",
-        id: `poll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        excludeId: lastPollIdRef.current,
-      });
-    }
-    setFeedItems((prev) => [...prev, ...itemsToAppend]);
+  const handlePollVoteUpdated = useCallback((updated: PollData) => {
+    setFeedItems((prev) =>
+      prev.map((item) =>
+        item.kind === "poll" && item.poll.id === updated.id
+          ? { ...item, poll: updated }
+          : item
+      )
+    );
   }, []);
 
   const appendSystemMessage = useCallback((id: string, content: string) => {
@@ -219,9 +211,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
             setFeedbackBanner(null);
             setDraftText("");
             setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
-            setPromptOpen(true);
-            chatMsgCountRef.current = 0;
-            nextPollAtRef.current = randomPollInterval();
+            setPromptOpen(false);
             setStatus("connected");
 
             const sysMatchMsg: ChatMessage = {
@@ -274,6 +264,31 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
                 setStrangerTyping(false);
               }, 4000);
             }
+            break;
+          }
+          case "poll": {
+            setFeedItems((prev) => [
+              ...prev,
+              { kind: "poll", id: data.id, poll: data.poll },
+            ]);
+            break;
+          }
+          case "poll_update": {
+            setFeedItems((prev) =>
+              prev.map((item) =>
+                item.kind === "poll" && item.poll.id === data.poll_id
+                  ? {
+                      ...item,
+                      poll: {
+                        ...item.poll,
+                        votes_a: data.votes_a,
+                        votes_b: data.votes_b,
+                        total_votes: data.total_votes,
+                      },
+                    }
+                  : item
+              )
+            );
             break;
           }
           case "partner_left": {
@@ -362,8 +377,6 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     setPartner(null);
     setConversationId(null);
     setFeedItems([]);
-    chatMsgCountRef.current = 0;
-    nextPollAtRef.current = randomPollInterval();
     setStatus("searching");
 
     if (!sendEvent({ event: "join_queue" })) {
@@ -408,7 +421,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     appendChatMessage({
       id: `me_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       sender: "me",
-      content,
+      content: censorMessage(content),
       timestamp: formatTimestamp(),
     });
   }
@@ -427,8 +440,6 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     setPartner(null);
     setConversationId(null);
     setFeedItems([]);
-    chatMsgCountRef.current = 0;
-    nextPollAtRef.current = randomPollInterval();
     setStatus("searching");
 
     if (!sendEvent({ event: "next_stranger" })) {
@@ -689,8 +700,8 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
             <div key={item.id} className="my-2">
               <RandomPollCard
                 compact
-                excludeId={item.excludeId}
-                onLoaded={handlePollLoaded}
+                pollData={item.poll}
+                onVoteUpdated={handlePollVoteUpdated}
               />
             </div>
           ) : (

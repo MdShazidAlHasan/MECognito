@@ -390,6 +390,16 @@ class DatabaseSessionStore:
             "user_choice": user_choice,
         }
 
+    def get_poll_by_id(
+        self, poll_id: int, session_id: str | None = None
+    ) -> dict | None:
+        """Return a specific poll with live counts and optional user vote."""
+        poll = POLL_BY_ID.get(poll_id)
+        if not poll:
+            return None
+        with get_db_session() as db:
+            return self._build_poll_payload(db, poll, session_id)
+
     def get_random_poll(
         self, session_id: str | None, exclude_poll_id: int | None = None
     ) -> dict:
