@@ -1,26 +1,43 @@
 "use client";
 
-import { ArrowRight, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Lock, ShieldCheck, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnonymousAvatar } from "@/components/AnonymousAvatar";
 import { InterestSelector } from "@/components/InterestSelector";
-import { ensureGuestSession, updateGuestProfile } from "@/services/api";
-import { GuestProfile } from "@/types";
+import { RandomPollCard } from "@/components/RandomPollCard";
+import {
+  ensureGuestSession,
+  fetchLiveStats,
+  updateGuestProfile,
+} from "@/services/api";
+import { GuestProfile, LiveStats } from "@/types";
 
 export default function HomePage() {
   const router = useRouter();
   const [profile, setProfile] = useState<GuestProfile | null>(null);
+  const [stats, setStats] = useState<LiveStats | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
     ensureGuestSession().then((data) => {
-      if (active) setProfile(data);
+      if (active) {
+        setProfile(data);
+        fetchLiveStats().then((live) => {
+          if (active && live) setStats(live);
+        });
+      }
     });
+    const timer = setInterval(() => {
+      fetchLiveStats().then((live) => {
+        if (active && live) setStats(live);
+      });
+    }, 15000);
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -60,9 +77,20 @@ export default function HomePage() {
       <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
         {/* Left Hero */}
         <div className="space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200">
-            <Sparkles className="h-3.5 w-3.5" />
-            Built for the MEC community · No sign-up required
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200">
+              <Sparkles className="h-3.5 w-3.5" />
+              Built for the MEC community · No sign-up required
+            </div>
+            {stats !== null && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+                <Users className="h-3.5 w-3.5" />
+                <span>
+                  {stats.active_users} active now
+                  {stats.waiting_users > 0 ? ` · ${stats.waiting_users} waiting` : ""}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">
@@ -145,6 +173,11 @@ export default function HomePage() {
             terms. Campus info is self-reported and unverified.
           </p>
         </div>
+      </div>
+
+      {/* Random Campus Poll */}
+      <div className="mt-8">
+        <RandomPollCard />
       </div>
     </div>
   );

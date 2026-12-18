@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from app.config import settings
 from app.db import get_db_session
@@ -11,8 +11,10 @@ from app.models import (
     ConversationModel,
     GuestSessionModel,
     MessageModel,
+    PollVoteModel,
     ReportModel,
 )
+from app.services.poll_catalog import POLL_BY_ID, POLLS, PollDefinition
 
 ADJECTIVES = [
     "Spicy",
@@ -340,6 +342,106 @@ class DatabaseSessionStore:
                 }
                 for row in rows
             ]
+
+    def get_recent_active_session_ids(self, window_seconds: int = 300) -> set[str]:
+        """Return non-expired guest session IDs seen within the recent activity window."""
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=window_seconds)
+        with get_db_session() as db:
+            rows = db.scalars(
+                select(GuestSessionModel.session_id).where(
+                    GuestSessionModel.last_seen >= cutoff,
+                    GuestSessionModel.expires_at > now,
+                )
+            ).all()
+            return set(rows)
+
+    def _build_poll_payload(
+        self, db, poll: PollDefinition, session_id: str | None
+    ) -> dict:
+        rows = db.execute(
+            select(PollVoteModel.choice, func.count(PollVoteModel.id))
+            .where(PollVoteModel.poll_id == poll.id)
+            .group_by(PollVoteModel.choice)
+        ).all()
+        counts = {"A": 0, "B": 0}
+        for choice, count in rows:
+            if choice in counts:
+                counts[choice] = int(count)
+
+        user_choice: str | None = None
+        if session_id:
+            user_choice = db.scalar(
+                select(PollVoteModel.choice).where(
+                    PollVoteModel.poll_id == poll.id,
+                    PollVoteModel.session_id == session_id,
+                )
+            )
+
+        return {
+            "id": poll.id,
+            "category": poll.category,
+            "question": poll.question,
+            "option_a": poll.option_a,
+            "option_b": poll.option_b,
+            "votes_a": counts["A"],
+            "votes_b": counts["B"],
+            "total_votes": counts["A"] + counts["B"],
+            "user_choice": user_choice,
+        }
+
+    def get_random_poll(
+        self, session_id: str | None, exclude_poll_id: int | None = None
+    ) -> dict:
+        """Pick a random poll, prioritizing polls the session has not voted on yet."""
+        with get_db_session() as db:
+            voted_ids: set[int] = set()
+            if session_id:
+                voted_ids = set(
+                    db.scalars(
+                        select(PollVoteModel.poll_id).where(
+                            PollVoteModel.session_id == session_id
+                        )
+                    ).all()
+                )
+
+            unvoted = [
+                p for p in POLLS if p.id not in voted_ids and p.id != exclude_poll_id
+            ]
+            pool = unvoted or [p for p in POLLS if p.id != exclude_poll_id] or list(POLLS)
+            selected = secrets.choice(pool)
+            return self._build_poll_payload(db, selected, session_id)
+
+    def cast_poll_vote(
+        self, poll_id: int, session_id: str, choice: str
+    ) -> dict | None:
+        """Record or update a session's vote for a poll and return updated counts."""
+        poll = POLL_BY_ID.get(poll_id)
+        if not poll:
+            return None
+
+        now = datetime.now(timezone.utc)
+        with get_db_session() as db:
+            existing = db.scalar(
+                select(PollVoteModel).where(
+                    PollVoteModel.poll_id == poll_id,
+                    PollVoteModel.session_id == session_id,
+                )
+            )
+            if existing:
+                existing.choice = choice
+                existing.created_at = now
+            else:
+                db.add(
+                    PollVoteModel(
+                        poll_id=poll_id,
+                        session_id=session_id,
+                        choice=choice,
+                        created_at=now,
+                    )
+                )
+            db.commit()
+            return self._build_poll_payload(db, poll, session_id)
 
 
 session_store = DatabaseSessionStore()

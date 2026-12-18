@@ -5,8 +5,16 @@ from fastapi.testclient import TestClient
 
 from app.db import configure_database, get_db_session
 from app.main import app
-from app.models import BlockModel, ConversationModel, GuestSessionModel, MessageModel, ReportModel
+from app.models import (
+    BlockModel,
+    ConversationModel,
+    GuestSessionModel,
+    MessageModel,
+    PollVoteModel,
+    ReportModel,
+)
 from app.services.matchmaking_service import matchmaking_manager
+from app.services.poll_catalog import POLLS
 from app.services.session_service import ADJECTIVES, AVATARS, NOUNS
 
 
@@ -33,6 +41,7 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             db.query(MessageModel).delete()
             db.query(ConversationModel).delete()
             db.query(BlockModel).delete()
+            db.query(PollVoteModel).delete()
             db.query(ReportModel).delete()
             db.query(GuestSessionModel).delete()
             db.commit()
@@ -240,6 +249,63 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             err = ws1.receive_json()
             self.assertEqual(err["event"], "error")
             self.assertIn("too quickly", err["message"].lower())
+
+    def test_stats_active_users_and_polls_voting(self) -> None:
+        self.assertEqual(len(POLLS), 40)
+
+        t1, _ = self._create_user()
+        t2, _ = self._create_user()
+
+        stats_res = self.client.get("/api/stats")
+        self.assertEqual(stats_res.status_code, 200)
+        self.assertEqual(stats_res.json()["active_users"], 2)
+
+        poll_res = self.client.get(
+            "/api/polls/random", headers={"Authorization": f"Bearer {t1}"}
+        )
+        self.assertEqual(poll_res.status_code, 200)
+        poll = poll_res.json()
+        poll_id = poll["id"]
+        self.assertIn(poll_id, {p.id for p in POLLS})
+
+        next_poll_res = self.client.get(
+            f"/api/polls/random?exclude_id={poll_id}",
+            headers={"Authorization": f"Bearer {t1}"},
+        )
+        self.assertEqual(next_poll_res.status_code, 200)
+        self.assertNotEqual(next_poll_res.json()["id"], poll_id)
+
+        vote1 = self.client.post(
+            f"/api/polls/{poll_id}/vote",
+            json={"choice": "A"},
+            headers={"Authorization": f"Bearer {t1}"},
+        )
+        self.assertEqual(vote1.status_code, 200)
+        self.assertEqual(vote1.json()["votes_a"], 1)
+        self.assertEqual(vote1.json()["votes_b"], 0)
+        self.assertEqual(vote1.json()["user_choice"], "A")
+
+        vote2 = self.client.post(
+            f"/api/polls/{poll_id}/vote",
+            json={"choice": "B"},
+            headers={"Authorization": f"Bearer {t2}"},
+        )
+        self.assertEqual(vote2.status_code, 200)
+        self.assertEqual(vote2.json()["votes_a"], 1)
+        self.assertEqual(vote2.json()["votes_b"], 1)
+        self.assertEqual(vote2.json()["total_votes"], 2)
+
+        # Updating same session's vote replaces previous vote cleanly
+        vote1_change = self.client.post(
+            f"/api/polls/{poll_id}/vote",
+            json={"choice": "B"},
+            headers={"Authorization": f"Bearer {t1}"},
+        )
+        self.assertEqual(vote1_change.status_code, 200)
+        self.assertEqual(vote1_change.json()["votes_a"], 0)
+        self.assertEqual(vote1_change.json()["votes_b"], 2)
+        self.assertEqual(vote1_change.json()["total_votes"], 2)
+        self.assertEqual(vote1_change.json()["user_choice"], "B")
 
 
 if __name__ == "__main__":

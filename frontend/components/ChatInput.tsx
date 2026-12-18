@@ -1,16 +1,37 @@
 "use client";
 
-import { Send } from "lucide-react";
+import { Lightbulb, Send } from "lucide-react";
 import { FormEvent, useState } from "react";
 
 interface ChatInputProps {
   disabled?: boolean;
+  value?: string;
+  onChangeValue?: (text: string) => void;
   onSend: (text: string) => void;
   onTyping?: () => void;
+  onTogglePrompt?: () => void;
+  promptOpen?: boolean;
 }
 
-export function ChatInput({ disabled = false, onSend, onTyping }: ChatInputProps) {
-  const [text, setText] = useState("");
+export function ChatInput({
+  disabled = false,
+  value,
+  onChangeValue,
+  onSend,
+  onTyping,
+  onTogglePrompt,
+  promptOpen = false,
+}: ChatInputProps) {
+  const [internalText, setInternalText] = useState("");
+  const text = value !== undefined ? value : internalText;
+
+  function setText(next: string) {
+    if (onChangeValue) {
+      onChangeValue(next);
+    } else {
+      setInternalText(next);
+    }
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -25,6 +46,21 @@ export function ChatInput({ disabled = false, onSend, onTyping }: ChatInputProps
       onSubmit={handleSubmit}
       className="flex items-center gap-2 border-t border-white/10 bg-[#0d1018] p-3"
     >
+      {onTogglePrompt && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onTogglePrompt}
+          title="Suggest a random question"
+          className={`inline-flex items-center justify-center rounded-xl border px-2.5 py-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            promptOpen
+              ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
+              : "border-white/10 bg-[#131826] text-slate-300 hover:border-amber-400/40 hover:text-amber-200"
+          }`}
+        >
+          <Lightbulb className="h-4 w-4" />
+        </button>
+      )}
       <input
         type="text"
         value={text}

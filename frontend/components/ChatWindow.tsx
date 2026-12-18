@@ -3,16 +3,21 @@
 import {
   AlertTriangle,
   Ban,
+  Dices,
+  Lightbulb,
   Loader2,
   LogOut,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   Sparkles,
   WifiOff,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getRandomStarterQuestion } from "@/data/prompts";
 import {
   clearStoredSessionToken,
   ensureGuestSession,
@@ -27,10 +32,12 @@ import {
   GuestProfile,
   MatchStatus,
   PartnerInfo,
+  StarterQuestion,
 } from "@/types";
 import { AnonymousAvatar } from "./AnonymousAvatar";
 import { ChatInput } from "./ChatInput";
 import { MessageBubble } from "./MessageBubble";
+import { RandomPollCard } from "./RandomPollCard";
 
 interface ChatWindowProps {
   profile: GuestProfile;
@@ -70,6 +77,11 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const [reportReason, setReportReason] = useState("Spam or advertising");
   const [reportNote, setReportNote] = useState("");
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [suggestedPrompt, setSuggestedPrompt] = useState<StarterQuestion>(() =>
+    getRandomStarterQuestion()
+  );
+  const [promptOpen, setPromptOpen] = useState(true);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingAutoJoinRef = useRef(autoStart);
@@ -167,6 +179,9 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
             setPartnerBlocked(false);
             setStrangerTyping(false);
             setFeedbackBanner(null);
+            setDraftText("");
+            setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
+            setPromptOpen(true);
             setStatus("connected");
 
             const initialMessages: ChatMessage[] = [
@@ -441,83 +456,115 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     );
   }
 
+  function handleShufflePrompt() {
+    setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
+    setPromptOpen(true);
+  }
+
+  function handleSendSuggestedPrompt() {
+    if (status !== "connected") return;
+    handleSendMessage(suggestedPrompt.question);
+    setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
+  }
+
+  function handleUseSuggestedPrompt() {
+    setDraftText(suggestedPrompt.question);
+  }
+
+  function handleTogglePrompt() {
+    if (!promptOpen) {
+      setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
+      setPromptOpen(true);
+    } else {
+      setPromptOpen(false);
+    }
+  }
+
   if (status === "idle") {
     return (
-      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex justify-center">
-          <AnonymousAvatar avatar={profile.avatar} size="lg" />
-        </div>
-        <h2 className="text-lg font-semibold text-white">
-          Ready as {profile.anonymous_name}
-        </h2>
-        <p className="mt-2 text-sm text-slate-400">
-          Click below to enter the matchmaking queue and connect with an
-          available stranger.
-        </p>
-
-        {feedbackBanner && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200">
-            <WifiOff className="h-4 w-4 shrink-0" />
-            <span>{feedbackBanner}</span>
+      <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-5 py-4">
+        <div className="rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex justify-center">
+            <AnonymousAvatar avatar={profile.avatar} size="lg" />
           </div>
-        )}
+          <h2 className="text-lg font-semibold text-white">
+            Ready as {profile.anonymous_name}
+          </h2>
+          <p className="mt-2 text-sm text-slate-400">
+            Click below to enter the matchmaking queue and connect with an
+            available stranger.
+          </p>
 
-        <div className="mt-6 flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={startSearch}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
-          >
-            <Search className="h-4 w-4" />
-            Find a Stranger
-          </button>
-          <button
-            type="button"
-            onClick={() => router.push("/")}
-            className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
-          >
-            Back to Home
-          </button>
+          {feedbackBanner && (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>{feedbackBanner}</span>
+            </div>
+          )}
+
+          <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={startSearch}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+            >
+              <Search className="h-4 w-4" />
+              Find a Stranger
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
+            >
+              Back to Home
+            </button>
+          </div>
         </div>
+
+        <RandomPollCard compact />
       </div>
     );
   }
 
   if (status === "searching") {
     return (
-      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
-          <Loader2 className="h-7 w-7 animate-spin" />
-        </div>
-        <h2 className="text-xl font-semibold text-white">
-          Finding someone to talk to...
-        </h2>
-        <p className="mt-2 text-sm text-slate-400">
-          {wsState === "connecting"
-            ? "Connecting to the live matchmaking server..."
-            : waitingCount && waitingCount > 1
-              ? `Matching you with someone (${waitingCount} waiting in queue)...`
-              : "Waiting for another visitor to join the queue..."}
-        </p>
-        {profile.interests.length > 0 && (
-          <div className="mt-4 flex flex-wrap justify-center gap-1.5">
-            {profile.interests.map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] text-indigo-200"
-              >
-                {tag}
-              </span>
-            ))}
+      <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-5 py-4">
+        <div className="rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
+          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
+            <Loader2 className="h-7 w-7 animate-spin" />
           </div>
-        )}
-        <button
-          type="button"
-          onClick={handleCancelSearch}
-          className="mt-7 w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10 transition-colors"
-        >
-          Cancel
-        </button>
+          <h2 className="text-xl font-semibold text-white">
+            Finding someone to talk to...
+          </h2>
+          <p className="mt-2 text-sm text-slate-400">
+            {wsState === "connecting"
+              ? "Connecting to the live matchmaking server..."
+              : waitingCount && waitingCount > 1
+                ? `Matching you with someone (${waitingCount} waiting in queue)...`
+                : "Waiting for another visitor to join the queue..."}
+          </p>
+          {profile.interests.length > 0 && (
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+              {profile.interests.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] text-indigo-200"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleCancelSearch}
+            className="mt-7 w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10 transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
+
+        <RandomPollCard compact />
       </div>
     );
   }
@@ -630,11 +677,70 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
         <div ref={feedEndRef} />
       </div>
 
+      {/* Suggested Starter / Conversation Question */}
+      {isConnected && promptOpen && (
+        <div className="border-t border-white/10 bg-[#101524] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                <Lightbulb className="h-3.5 w-3.5" />
+                Question Idea
+              </span>
+              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
+                {suggestedPrompt.category}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPromptOpen(false)}
+              aria-label="Hide question suggestion"
+              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs sm:text-sm font-medium text-slate-100">
+              {suggestedPrompt.question}
+            </p>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleShufflePrompt}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+              >
+                <Dices className="h-3 w-3" />
+                Another
+              </button>
+              <button
+                type="button"
+                onClick={handleUseSuggestedPrompt}
+                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/10 transition-colors"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={handleSendSuggestedPrompt}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 transition-colors"
+              >
+                <Send className="h-3 w-3" />
+                Ask
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Input */}
       <ChatInput
         disabled={!isConnected}
+        value={draftText}
+        onChangeValue={setDraftText}
         onSend={handleSendMessage}
         onTyping={handleTyping}
+        onTogglePrompt={handleTogglePrompt}
+        promptOpen={promptOpen}
       />
 
       {/* Action Footer */}

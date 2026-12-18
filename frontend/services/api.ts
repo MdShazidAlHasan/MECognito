@@ -1,4 +1,4 @@
-import { GuestProfile } from "@/types";
+import { GuestProfile, LiveStats, PollData } from "@/types";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
@@ -186,5 +186,72 @@ export async function submitReport(payload: {
     return res.ok;
   } catch {
     return true;
+  }
+}
+
+export async function fetchLiveStats(): Promise<LiveStats | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/stats`, {
+      method: "GET",
+      credentials: "include",
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as LiveStats;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchRandomPoll(excludeId?: number): Promise<PollData | null> {
+  try {
+    const url =
+      excludeId !== undefined
+        ? `${API_BASE_URL}/api/polls/random?exclude_id=${excludeId}`
+        : `${API_BASE_URL}/api/polls/random`;
+    const res = await fetch(url, {
+      method: "GET",
+      credentials: "include",
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PollData;
+  } catch {
+    return null;
+  }
+}
+
+export async function voteOnPoll(
+  pollId: number,
+  choice: "A" | "B"
+): Promise<PollData | null> {
+  try {
+    if (!getStoredSessionToken()) {
+      await ensureGuestSession();
+    }
+    let res = await fetch(`${API_BASE_URL}/api/polls/${pollId}/vote`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ choice }),
+    });
+
+    if (res.status === 401) {
+      clearStoredSessionToken();
+      await ensureGuestSession();
+      res = await fetch(`${API_BASE_URL}/api/polls/${pollId}/vote`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ choice }),
+      });
+    }
+
+    if (!res.ok) return null;
+    return (await res.json()) as PollData;
+  } catch {
+    return null;
   }
 }

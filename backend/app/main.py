@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import conversations, guest, health, moderation
+from app.api import conversations, guest, health, moderation, polls
 from app.config import settings
 from app.db import init_db
 from app.ws import chat
@@ -30,4 +30,5 @@ app.include_router(health.router)
 app.include_router(guest.router)
 app.include_router(moderation.router)
 app.include_router(conversations.router)
+app.include_router(polls.router)
 app.include_router(chat.router)

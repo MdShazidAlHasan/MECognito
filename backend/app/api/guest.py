@@ -20,6 +20,14 @@ def _extract_guest_token(
     return guest_cookie
 
 
+def get_optional_guest(
+    authorization: str | None = Header(default=None),
+    guest_token: str | None = Cookie(default=None, alias=settings.session_cookie_name),
+) -> GuestRecord | None:
+    resolved_token = _extract_guest_token(authorization, guest_token)
+    return session_store.get_by_token(resolved_token)
+
+
 def get_current_guest(
     authorization: str | None = Header(default=None),
     guest_token: str | None = Cookie(default=None, alias=settings.session_cookie_name),

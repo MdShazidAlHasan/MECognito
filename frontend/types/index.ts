@@ -80,3 +80,27 @@ export const MEC_DEPARTMENTS = [
   "Mechanical (ME)",
   "Other / Prefer not to say",
 ] as const;
+
+export interface LiveStats {
+  active_users: number;
+  in_chat_users: number;
+  waiting_users: number;
+}
+
+export interface PollData {
+  id: number;
+  category: string;
+  question: string;
+  option_a: string;
+  option_b: string;
+  votes_a: number;
+  votes_b: number;
+  total_votes: number;
+  user_choice: "A" | "B" | null;
+}
+
+export interface StarterQuestion {
+  id: number;
+  category: string;
+  question: string;
+}

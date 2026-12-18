@@ -500,5 +500,14 @@ class MatchmakingManager:
 
         await self._send_batch(outbound)
 
+    def get_snapshot_counts(self) -> tuple[set[str], int, int]:
+        """Return active WebSocket session IDs, waiting queue count, and paired users count."""
+        with self._lock:
+            return (
+                set(self._connections.keys()),
+                len(self._waiting_queue),
+                len(self._pairs),
+            )
+
 
 matchmaking_manager = MatchmakingManager()
