@@ -38,7 +38,7 @@ export function Navbar() {
           <Image
             src="/logo-icon.png"
             alt="MECognito logo"
-            width={41}
+            width={40}
             height={32}
             priority
             className="h-8 w-auto object-contain"
