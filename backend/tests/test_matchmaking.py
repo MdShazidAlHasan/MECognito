@@ -7,6 +7,7 @@ from app.db import configure_database, get_db_session
 from app.main import app
 from app.models import BlockModel, ConversationModel, GuestSessionModel, MessageModel, ReportModel
 from app.services.matchmaking_service import matchmaking_manager
+from app.services.session_service import ADJECTIVES, AVATARS, NOUNS
 
 
 class MatchmakingWebSocketTests(unittest.TestCase):
@@ -62,6 +63,16 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             profile = res.json()
         self.client.cookies.clear()
         return token, profile
+
+    def test_generated_identity_uses_bengali_food_lists(self) -> None:
+        _, profile = self._create_user()
+        name = profile["anonymous_name"]
+        prefix, _, suffix = name.rpartition(" #")
+        self.assertTrue(suffix.isdigit() and len(suffix) == 4)
+        adj, noun = prefix.split(" ", 1)
+        self.assertIn(adj, ADJECTIVES)
+        self.assertIn(noun, NOUNS)
+        self.assertIn(profile["avatar"], AVATARS)
 
     def test_websocket_rejects_unauthenticated_client(self) -> None:
         self.client.cookies.clear()

@@ -15,32 +15,66 @@ from app.models import (
 )
 
 ADJECTIVES = [
-    "Midnight",
-    "Silent",
-    "Curious",
-    "Unknown",
-    "Quiet",
-    "Cosmic",
-    "Neon",
-    "Wanderer",
-    "Hidden",
-    "Misty",
+    "Spicy",
+    "Crispy",
+    "Steamy",
+    "Garam",
+    "Jhal",
+    "Mishti",
+    "Tangy",
+    "Smoky",
+    "Desi",
+    "Toasty",
+    "Zesty",
+    "Bhuna",
+    "Syrupy",
+    "Golden",
+    "Saucy",
+    "Peppy",
 ]
 
-NOUNS = [
-    "Owl",
-    "Coder",
-    "Panda",
-    "Explorer",
-    "Falcon",
-    "Fox",
-    "Scholar",
-    "Traveler",
-    "Raven",
-    "Stargazer",
+BENGALI_FOODS = [
+    "Kacchi",
+    "Khichuri",
+    "Ilish",
+    "Shingara",
+    "Fuchka",
+    "Chotpoti",
+    "Tehari",
+    "Dalpuri",
+    "Haleem",
+    "Panta",
 ]
 
-AVATARS = ["🦉", "🐼", "🦊", "🦅", "🐈‍⬛", "🐙", "🐢", "🦋", "🐋", "🦄"]
+BENGALI_VEGETABLES = [
+    "Begun",
+    "Aloo",
+    "Potol",
+    "Korola",
+    "Lau",
+    "Kumra",
+    "Dherosh",
+    "Mula",
+    "Shim",
+    "Kochu",
+]
+
+BENGALI_DESSERTS = [
+    "Roshogolla",
+    "Chomchom",
+    "Mishti Doi",
+    "Payesh",
+    "Sandesh",
+    "Jilapi",
+    "Kalojam",
+    "Roshmalai",
+    "Patishapta",
+    "Pitha",
+]
+
+NOUNS = [*BENGALI_FOODS, *BENGALI_VEGETABLES, *BENGALI_DESSERTS]
+
+AVATARS = ["🍛", "🥟", "🍮", "🍆", "🌶️", "🥭", "🍵", "🍲", "🍯", "🧁"]
 
 
 def _ensure_utc(dt: datetime) -> datetime:

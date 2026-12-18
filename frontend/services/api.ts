@@ -8,13 +8,13 @@ export const WS_CHAT_URL = `${API_BASE_URL.replace(/^http/, "ws")}/ws/chat`;
 const LOCAL_PREVIEW_STORAGE_KEY = "mecognito_preview_profile";
 
 const SAMPLE_NAMES = [
-  "Midnight Owl #4821",
-  "Silent Coder #1937",
-  "Curious Panda #7412",
-  "Unknown Explorer #3054",
+  "Spicy Fuchka #4821",
+  "Garam Shingara #1937",
+  "Mishti Roshogolla #7412",
+  "Bhuna Begun #3054",
 ];
 
-const SAMPLE_AVATARS = ["🦉", "🐼", "🦊", "🦅", "🐙"];
+const SAMPLE_AVATARS = ["🍛", "🥟", "🍮", "🍆", "🌶️"];
 
 function createLocalPreviewProfile(): GuestProfile {
   if (typeof window !== "undefined") {
