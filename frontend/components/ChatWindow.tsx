@@ -14,10 +14,12 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  clearStoredSessionToken,
   ensureGuestSession,
+  getStoredSessionToken,
+  getWebSocketChatUrl,
   submitBlock,
   submitReport,
-  WS_CHAT_URL,
 } from "@/services/api";
 import {
   ChatMessage,
@@ -107,13 +109,13 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     let socket: WebSocket | null = null;
 
     async function connect() {
-      // Refresh/establish cookie session if initial load fell back to preview
-      if (profile.isLocalPreview) {
+      // Establish or refresh token session (needed for cross-domain WebSocket auth)
+      if (profile.isLocalPreview || !getStoredSessionToken()) {
         await ensureGuestSession();
       }
       if (cancelled) return;
 
-      socket = new WebSocket(WS_CHAT_URL);
+      socket = new WebSocket(getWebSocketChatUrl());
       wsRef.current = socket;
 
       socket.onopen = () => {
@@ -262,13 +264,16 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
         );
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (cancelled) return;
         if (pingTimer) clearInterval(pingTimer);
         clearTypingTimers();
         setWsState("closed");
         setStrangerTyping(false);
         setWaitingCount(null);
+        if (event.code === 1008) {
+          clearStoredSessionToken();
+        }
         if (statusRef.current === "searching") {
           setStatus("idle");
           setFeedbackBanner("Disconnected from chat server. Click Find a Stranger to reconnect.");

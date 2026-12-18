@@ -6,6 +6,7 @@ const API_BASE_URL =
 export const WS_CHAT_URL = `${API_BASE_URL.replace(/^http/, "ws")}/ws/chat`;
 
 const LOCAL_PREVIEW_STORAGE_KEY = "mecognito_preview_profile";
+const SESSION_TOKEN_STORAGE_KEY = "mecognito_session_token";
 
 const SAMPLE_NAMES = [
   "Spicy Fuchka #4821",
@@ -15,6 +16,39 @@ const SAMPLE_NAMES = [
 ];
 
 const SAMPLE_AVATARS = ["🍛", "🥟", "🍮", "🍆", "🌶️"];
+
+export function getStoredSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+}
+
+export function setStoredSessionToken(token: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  if (token) {
+    window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+  } else {
+    window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+  }
+}
+
+export function clearStoredSessionToken(): void {
+  setStoredSessionToken(null);
+}
+
+export function getWebSocketChatUrl(): string {
+  const token = getStoredSessionToken();
+  if (!token) return WS_CHAT_URL;
+  return `${WS_CHAT_URL}?token=${encodeURIComponent(token)}`;
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token = getStoredSessionToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 function createLocalPreviewProfile(): GuestProfile {
   if (typeof window !== "undefined") {
@@ -58,11 +92,16 @@ export async function ensureGuestSession(): Promise<GuestProfile> {
     const res = await fetch(`${API_BASE_URL}/api/guest/session`, {
       method: "POST",
       credentials: "include",
+      headers: authHeaders(),
     });
     if (!res.ok) {
       throw new Error(`Session error: ${res.status}`);
     }
-    return (await res.json()) as GuestProfile;
+    const profile = (await res.json()) as GuestProfile;
+    if (profile.session_token) {
+      setStoredSessionToken(profile.session_token);
+    }
+    return profile;
   } catch {
     return createLocalPreviewProfile();
   }
@@ -74,12 +113,24 @@ export async function updateGuestProfile(patch: {
   interests?: string[];
 }): Promise<GuestProfile> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/guest/profile`, {
+    let res = await fetch(`${API_BASE_URL}/api/guest/profile`, {
       method: "PATCH",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(patch),
     });
+
+    if (res.status === 401) {
+      clearStoredSessionToken();
+      await ensureGuestSession();
+      res = await fetch(`${API_BASE_URL}/api/guest/profile`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(patch),
+      });
+    }
+
     if (!res.ok) {
       throw new Error(`Profile update error: ${res.status}`);
     }
@@ -110,7 +161,7 @@ export async function submitBlock(blockedSessionId: string): Promise<boolean> {
     const res = await fetch(`${API_BASE_URL}/api/block`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ blocked_session_id: blockedSessionId }),
     });
     return res.ok;
@@ -129,7 +180,7 @@ export async function submitReport(payload: {
     const res = await fetch(`${API_BASE_URL}/api/reports`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
     });
     return res.ok;

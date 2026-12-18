@@ -1,5 +1,5 @@
 import asyncio
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response, status
 
 from app.config import settings
 from app.schemas.guest import GuestProfileOut, GuestProfileUpdate
@@ -9,10 +9,23 @@ from app.services.session_service import GuestRecord, session_store
 router = APIRouter(prefix="/api/guest", tags=["guest"])
 
 
+def _extract_guest_token(
+    authorization: str | None,
+    guest_cookie: str | None,
+) -> str | None:
+    if authorization:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() == "bearer" and token.strip():
+            return token.strip()
+    return guest_cookie
+
+
 def get_current_guest(
+    authorization: str | None = Header(default=None),
     guest_token: str | None = Cookie(default=None, alias=settings.session_cookie_name),
 ) -> GuestRecord:
-    record = session_store.get_by_token(guest_token)
+    resolved_token = _extract_guest_token(authorization, guest_token)
+    record = session_store.get_by_token(resolved_token)
     if not record:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -21,7 +34,9 @@ def get_current_guest(
     return record
 
 
-def _to_profile_out(record: GuestRecord) -> GuestProfileOut:
+def _to_profile_out(
+    record: GuestRecord, session_token: str | None = None
+) -> GuestProfileOut:
     return GuestProfileOut(
         session_id=record.session_id,
         anonymous_name=record.anonymous_name,
@@ -31,17 +46,20 @@ def _to_profile_out(record: GuestRecord) -> GuestProfileOut:
         interests=record.interests,
         created_at=record.created_at,
         expires_at=record.expires_at,
+        session_token=session_token,
     )
 
 
 @router.post("/session", response_model=GuestProfileOut, status_code=status.HTTP_201_CREATED)
 def create_or_reuse_guest_session(
     response: Response,
+    authorization: str | None = Header(default=None),
     guest_token: str | None = Cookie(default=None, alias=settings.session_cookie_name),
 ) -> GuestProfileOut:
-    existing = session_store.get_by_token(guest_token)
+    resolved_token = _extract_guest_token(authorization, guest_token)
+    existing = session_store.get_by_token(resolved_token)
     if existing:
-        return _to_profile_out(existing)
+        return _to_profile_out(existing, session_token=resolved_token)
 
     raw_token, record = session_store.create_session()
     response.set_cookie(
@@ -53,7 +71,7 @@ def create_or_reuse_guest_session(
         max_age=settings.session_ttl_hours * 3600,
         path="/",
     )
-    return _to_profile_out(record)
+    return _to_profile_out(record, session_token=raw_token)
 
 
 @router.get("/me", response_model=GuestProfileOut)

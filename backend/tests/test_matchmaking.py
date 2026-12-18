@@ -74,6 +74,28 @@ class MatchmakingWebSocketTests(unittest.TestCase):
         self.assertIn(noun, NOUNS)
         self.assertIn(profile["avatar"], AVATARS)
 
+    def test_bearer_and_query_token_auth_without_cookies(self) -> None:
+        self.client.cookies.clear()
+        res1 = self.client.post("/api/guest/session")
+        self.assertEqual(res1.status_code, 201)
+        token1 = res1.json().get("session_token")
+        self.assertTrue(token1)
+
+        self.client.cookies.clear()
+        patch_res = self.client.patch(
+            "/api/guest/profile",
+            json={"interests": ["Coding"], "department": "CSE"},
+            headers={"Authorization": f"Bearer {token1}"},
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.json()["department"], "CSE")
+
+        self.client.cookies.clear()
+        with self.client.websocket_connect(f"/ws/chat?token={token1}") as ws:
+            msg = ws.receive_json()
+            self.assertEqual(msg["event"], "connection_status")
+            self.assertEqual(msg["session_id"], res1.json()["session_id"])
+
     def test_websocket_rejects_unauthenticated_client(self) -> None:
         self.client.cookies.clear()
         with self.assertRaises(Exception):

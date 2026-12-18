@@ -11,6 +11,7 @@ class GuestProfileOut(BaseModel):
     interests: list[str] = Field(default_factory=list)
     created_at: datetime
     expires_at: datetime
+    session_token: str | None = None
 
 
 class GuestProfileUpdate(BaseModel):

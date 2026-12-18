@@ -7,6 +7,7 @@ export interface GuestProfile {
   interests: string[];
   created_at: string;
   expires_at: string;
+  session_token?: string | null;
   isLocalPreview?: boolean;
 }
 

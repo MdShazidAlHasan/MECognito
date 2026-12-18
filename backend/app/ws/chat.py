@@ -9,7 +9,9 @@ router = APIRouter(tags=["websocket"])
 
 @router.websocket("/ws/chat")
 async def chat_websocket(websocket: WebSocket) -> None:
-    guest_token = websocket.cookies.get(settings.session_cookie_name)
+    guest_token = websocket.query_params.get("token") or websocket.cookies.get(
+        settings.session_cookie_name
+    )
     record = session_store.get_by_token(guest_token)
     if not record:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
