@@ -104,3 +104,7 @@ export interface StarterQuestion {
   category: string;
   question: string;
 }
+
+export type ChatFeedItem =
+  | { kind: "message"; id: string; message: ChatMessage }
+  | { kind: "poll"; id: string; excludeId?: number };

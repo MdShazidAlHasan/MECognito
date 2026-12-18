@@ -27,6 +27,7 @@ import {
   submitReport,
 } from "@/services/api";
 import {
+  ChatFeedItem,
   ChatMessage,
   ChatServerEvent,
   GuestProfile,
@@ -60,6 +61,10 @@ function formatTimestamp(iso?: string): string {
   });
 }
 
+function randomPollInterval(): number {
+  return 10 + Math.floor(Math.random() * 31);
+}
+
 export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const router = useRouter();
   const [status, setStatus] = useState<MatchStatus>(
@@ -70,7 +75,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const [waitingCount, setWaitingCount] = useState<number | null>(null);
   const [partner, setPartner] = useState<PartnerInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [feedItems, setFeedItems] = useState<ChatFeedItem[]>([]);
   const [strangerTyping, setStrangerTyping] = useState(false);
   const [partnerBlocked, setPartnerBlocked] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -89,7 +94,40 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
   const strangerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const outboundTypingIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const chatMsgCountRef = useRef(0);
+  const nextPollAtRef = useRef(randomPollInterval());
+  const lastPollIdRef = useRef<number | undefined>(undefined);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePollLoaded = useCallback((pollId: number) => {
+    lastPollIdRef.current = pollId;
+  }, []);
+
+  const appendChatMessage = useCallback((message: ChatMessage) => {
+    chatMsgCountRef.current += 1;
+    const itemsToAppend: ChatFeedItem[] = [
+      { kind: "message", id: message.id, message },
+    ];
+    if (chatMsgCountRef.current >= nextPollAtRef.current) {
+      nextPollAtRef.current = chatMsgCountRef.current + randomPollInterval();
+      itemsToAppend.push({
+        kind: "poll",
+        id: `poll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        excludeId: lastPollIdRef.current,
+      });
+    }
+    setFeedItems((prev) => [...prev, ...itemsToAppend]);
+  }, []);
+
+  const appendSystemMessage = useCallback((id: string, content: string) => {
+    const message: ChatMessage = {
+      id,
+      sender: "system",
+      content,
+      timestamp: formatTimestamp(),
+    };
+    setFeedItems((prev) => [...prev, { kind: "message", id, message }]);
+  }, []);
 
   useEffect(() => {
     statusRef.current = status;
@@ -182,25 +220,33 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
             setDraftText("");
             setSuggestedPrompt((prev) => getRandomStarterQuestion(prev.id));
             setPromptOpen(true);
+            chatMsgCountRef.current = 0;
+            nextPollAtRef.current = randomPollInterval();
             setStatus("connected");
 
-            const initialMessages: ChatMessage[] = [
-              {
-                id: `sys_${Date.now()}`,
-                sender: "system",
-                content: `Connected with ${data.partner.anonymous_name}. Say hello!`,
-                timestamp: formatTimestamp(),
-              },
+            const sysMatchMsg: ChatMessage = {
+              id: `sys_${Date.now()}`,
+              sender: "system",
+              content: `Connected with ${data.partner.anonymous_name}. Say hello!`,
+              timestamp: formatTimestamp(),
+            };
+            const initialItems: ChatFeedItem[] = [
+              { kind: "message", id: sysMatchMsg.id, message: sysMatchMsg },
             ];
             if (data.partner.shared_interests.length > 0) {
-              initialMessages.push({
+              const sysInterestMsg: ChatMessage = {
                 id: `sys_int_${Date.now()}`,
                 sender: "system",
                 content: `Shared interests: ${data.partner.shared_interests.join(", ")}`,
                 timestamp: formatTimestamp(),
+              };
+              initialItems.push({
+                kind: "message",
+                id: sysInterestMsg.id,
+                message: sysInterestMsg,
               });
             }
-            setMessages(initialMessages);
+            setFeedItems(initialItems);
             break;
           }
           case "message": {
@@ -209,15 +255,12 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
               clearTimeout(strangerTypingTimerRef.current);
               strangerTypingTimerRef.current = null;
             }
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: data.id,
-                sender: "stranger",
-                content: data.content,
-                timestamp: formatTimestamp(data.timestamp),
-              },
-            ]);
+            appendChatMessage({
+              id: data.id,
+              sender: "stranger",
+              content: data.content,
+              timestamp: formatTimestamp(data.timestamp),
+            });
             break;
           }
           case "typing": {
@@ -243,15 +286,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
                 : data.reason === "blocked"
                   ? "This conversation has ended."
                   : "Stranger has disconnected.";
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `sys_left_${Date.now()}`,
-                sender: "system",
-                content: leaveText,
-                timestamp: formatTimestamp(),
-              },
-            ]);
+            appendSystemMessage(`sys_left_${Date.now()}`, leaveText);
             break;
           }
           case "chat_ended": {
@@ -294,15 +329,10 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
           setFeedbackBanner("Disconnected from chat server. Click Find a Stranger to reconnect.");
         } else if (statusRef.current === "connected") {
           setStatus("disconnected");
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `sys_ws_close_${Date.now()}`,
-              sender: "system",
-              content: "Connection to chat server was lost.",
-              timestamp: formatTimestamp(),
-            },
-          ]);
+          appendSystemMessage(
+            `sys_ws_close_${Date.now()}`,
+            "Connection to chat server was lost."
+          );
         }
       };
     }
@@ -320,18 +350,20 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
         wsRef.current = null;
       }
     };
-  }, [wsEpoch, profile.isLocalPreview, clearTypingTimers]);
+  }, [wsEpoch, profile.isLocalPreview, clearTypingTimers, appendChatMessage, appendSystemMessage]);
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, strangerTyping]);
+  }, [feedItems, strangerTyping]);
 
   function startSearch() {
     setFeedbackBanner(null);
     setStrangerTyping(false);
     setPartner(null);
     setConversationId(null);
-    setMessages([]);
+    setFeedItems([]);
+    chatMsgCountRef.current = 0;
+    nextPollAtRef.current = randomPollInterval();
     setStatus("searching");
 
     if (!sendEvent({ event: "join_queue" })) {
@@ -373,15 +405,12 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
       return;
     }
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `me_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        sender: "me",
-        content,
-        timestamp: formatTimestamp(),
-      },
-    ]);
+    appendChatMessage({
+      id: `me_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender: "me",
+      content,
+      timestamp: formatTimestamp(),
+    });
   }
 
   function handleCancelSearch() {
@@ -397,7 +426,9 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     setStrangerTyping(false);
     setPartner(null);
     setConversationId(null);
-    setMessages([]);
+    setFeedItems([]);
+    chatMsgCountRef.current = 0;
+    nextPollAtRef.current = randomPollInterval();
     setStatus("searching");
 
     if (!sendEvent({ event: "next_stranger" })) {
@@ -412,15 +443,10 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     setStrangerTyping(false);
     sendEvent({ event: "disconnect_chat" });
     setStatus("disconnected");
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `sys_end_${Date.now()}`,
-        sender: "system",
-        content: "You disconnected from this conversation.",
-        timestamp: formatTimestamp(),
-      },
-    ]);
+    appendSystemMessage(
+      `sys_end_${Date.now()}`,
+      "You disconnected from this conversation."
+    );
   }
 
   async function handleBlock() {
@@ -482,89 +508,81 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
   if (status === "idle") {
     return (
-      <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-5 py-4">
-        <div className="rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
-          <div className="mx-auto mb-4 flex justify-center">
-            <AnonymousAvatar avatar={profile.avatar} size="lg" />
-          </div>
-          <h2 className="text-lg font-semibold text-white">
-            Ready as {profile.anonymous_name}
-          </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            Click below to enter the matchmaking queue and connect with an
-            available stranger.
-          </p>
-
-          {feedbackBanner && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200">
-              <WifiOff className="h-4 w-4 shrink-0" />
-              <span>{feedbackBanner}</span>
-            </div>
-          )}
-
-          <div className="mt-6 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={startSearch}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
-            >
-              <Search className="h-4 w-4" />
-              Find a Stranger
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push("/")}
-              className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
-            >
-              Back to Home
-            </button>
-          </div>
+      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-4 flex justify-center">
+          <AnonymousAvatar avatar={profile.avatar} size="lg" />
         </div>
+        <h2 className="text-lg font-semibold text-white">
+          Ready as {profile.anonymous_name}
+        </h2>
+        <p className="mt-2 text-sm text-slate-400">
+          Click below to enter the matchmaking queue and connect with an
+          available stranger.
+        </p>
 
-        <RandomPollCard compact />
+        {feedbackBanner && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>{feedbackBanner}</span>
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={startSearch}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+          >
+            <Search className="h-4 w-4" />
+            Find a Stranger
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push("/")}
+            className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
+          >
+            Back to Home
+          </button>
+        </div>
       </div>
     );
   }
 
   if (status === "searching") {
     return (
-      <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-5 py-4">
-        <div className="rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
-          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
-            <Loader2 className="h-7 w-7 animate-spin" />
-          </div>
-          <h2 className="text-xl font-semibold text-white">
-            Finding someone to talk to...
-          </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            {wsState === "connecting"
-              ? "Connecting to the live matchmaking server..."
-              : waitingCount && waitingCount > 1
-                ? `Matching you with someone (${waitingCount} waiting in queue)...`
-                : "Waiting for another visitor to join the queue..."}
-          </p>
-          {profile.interests.length > 0 && (
-            <div className="mt-4 flex flex-wrap justify-center gap-1.5">
-              {profile.interests.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] text-indigo-200"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleCancelSearch}
-            className="mt-7 w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10 transition-colors"
-          >
-            Cancel
-          </button>
+      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
+          <Loader2 className="h-7 w-7 animate-spin" />
         </div>
-
-        <RandomPollCard compact />
+        <h2 className="text-xl font-semibold text-white">
+          Finding someone to talk to...
+        </h2>
+        <p className="mt-2 text-sm text-slate-400">
+          {wsState === "connecting"
+            ? "Connecting to the live matchmaking server..."
+            : waitingCount && waitingCount > 1
+              ? `Matching you with someone (${waitingCount} waiting in queue)...`
+              : "Waiting for another visitor to join the queue..."}
+        </p>
+        {profile.interests.length > 0 && (
+          <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+            {profile.interests.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] text-indigo-200"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={handleCancelSearch}
+          className="mt-7 w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10 transition-colors"
+        >
+          Cancel
+        </button>
       </div>
     );
   }
@@ -666,9 +684,19 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
       {/* Message Feed */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {messages.map((msg) => (
-          <MessageBubble key={msg.id} message={msg} />
-        ))}
+        {feedItems.map((item) =>
+          item.kind === "poll" ? (
+            <div key={item.id} className="my-2">
+              <RandomPollCard
+                compact
+                excludeId={item.excludeId}
+                onLoaded={handlePollLoaded}
+              />
+            </div>
+          ) : (
+            <MessageBubble key={item.id} message={item.message} />
+          )
+        )}
         {strangerTyping && (
           <div className="text-xs italic text-slate-400 px-1">
             Stranger is typing...

@@ -7,31 +7,46 @@ import { PollData } from "@/types";
 
 interface RandomPollCardProps {
   compact?: boolean;
+  excludeId?: number;
+  onLoaded?: (pollId: number) => void;
 }
 
-export function RandomPollCard({ compact = false }: RandomPollCardProps) {
+export function RandomPollCard({
+  compact = false,
+  excludeId,
+  onLoaded,
+}: RandomPollCardProps) {
   const [poll, setPoll] = useState<PollData | null>(null);
   const [loading, setLoading] = useState(true);
   const [voting, setVoting] = useState(false);
 
-  const loadPoll = useCallback(async (excludeId?: number) => {
-    setLoading(true);
-    const data = await fetchRandomPoll(excludeId);
-    setPoll(data);
-    setLoading(false);
-  }, []);
+  const loadPoll = useCallback(
+    async (skipId?: number) => {
+      setLoading(true);
+      const data = await fetchRandomPoll(skipId);
+      setPoll(data);
+      if (data && onLoaded) {
+        onLoaded(data.id);
+      }
+      setLoading(false);
+    },
+    [onLoaded]
+  );
 
   useEffect(() => {
     let active = true;
-    fetchRandomPoll().then((data) => {
+    fetchRandomPoll(excludeId).then((data) => {
       if (!active) return;
       setPoll(data);
+      if (data && onLoaded) {
+        onLoaded(data.id);
+      }
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [excludeId, onLoaded]);
 
   async function handleVote(choice: "A" | "B") {
     if (!poll || voting) return;

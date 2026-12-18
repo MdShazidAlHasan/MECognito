@@ -1,18 +1,6 @@
 import { StarterQuestion } from "@/types";
 
 export const STARTER_QUESTIONS: readonly StarterQuestion[] = [
-  { id: 1, category: "💘 Crush & Confessions", question: "Who was your first MEC crush?" },
-  { id: 2, category: "💘 Crush & Confessions", question: "Have you ever stalked an MECian?" },
-  { id: 3, category: "💘 Crush & Confessions", question: "Ever liked your friend's crush?" },
-  { id: 4, category: "💘 Crush & Confessions", question: "Secretly dating someone?" },
-  { id: 5, category: "💘 Crush & Confessions", question: "Ever been rejected at MEC?" },
-  { id: 6, category: "💘 Crush & Confessions", question: "Anyone you wish would text you?" },
-  { id: 7, category: "💘 Crush & Confessions", question: "Have you ever faked a relationship?" },
-  { id: 8, category: "💘 Crush & Confessions", question: "Ever had a crush on a senior?" },
-  { id: 9, category: "💘 Crush & Confessions", question: "Junior or senior? 👀" },
-  { id: 10, category: "💘 Crush & Confessions", question: "Who do you miss seeing on campus?" },
-  { id: 11, category: "💘 Crush & Confessions", question: "Ever fallen for someone already taken?" },
-  { id: 12, category: "💘 Crush & Confessions", question: "Have you ever sent a risky text and regretted it?" },
   { id: 13, category: "💀 Brutally honest", question: "What's your biggest red flag?" },
   { id: 14, category: "💀 Brutally honest", question: "Ever talked behind a friend's back?" },
   { id: 15, category: "💀 Brutally honest", question: "Have you ever ghosted someone?" },
@@ -31,6 +19,12 @@ export const STARTER_QUESTIONS: readonly StarterQuestion[] = [
   { id: 28, category: "🔥 MEC-specific spicy questions", question: "What's the biggest unspoken campus gossip?" },
   { id: 29, category: "🔥 MEC-specific spicy questions", question: "Have you ever been caught staring at someone?" },
   { id: 30, category: "🔥 MEC-specific spicy questions", question: "If your crush is reading this, what would you say?" },
+  { id: 2, category: "💘 Crush & campus gossip", question: "Have you ever stalked an MECian?" },
+  { id: 4, category: "💘 Crush & campus gossip", question: "Secretly dating someone?" },
+  { id: 5, category: "💘 Crush & campus gossip", question: "Ever been rejected at MEC?" },
+  { id: 6, category: "💘 Crush & campus gossip", question: "Anyone you wish would text you?" },
+  { id: 7, category: "💘 Crush & campus gossip", question: "Have you ever faked a relationship?" },
+  { id: 12, category: "💘 Crush & campus gossip", question: "Have you ever sent a risky text and regretted it?" },
 ];
 
 export function getRandomStarterQuestion(excludeId?: number): StarterQuestion {

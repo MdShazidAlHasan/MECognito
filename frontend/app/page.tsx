@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnonymousAvatar } from "@/components/AnonymousAvatar";
 import { InterestSelector } from "@/components/InterestSelector";
-import { RandomPollCard } from "@/components/RandomPollCard";
 import {
   ensureGuestSession,
   fetchLiveStats,
@@ -173,11 +172,6 @@ export default function HomePage() {
             terms. Campus info is self-reported and unverified.
           </p>
         </div>
-      </div>
-
-      {/* Random Campus Poll */}
-      <div className="mt-8">
-        <RandomPollCard />
       </div>
     </div>
   );
