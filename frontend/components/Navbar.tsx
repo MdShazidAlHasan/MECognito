@@ -47,7 +47,7 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#080a0f]/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b0c10]/85 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
         <Link
           href="/"
@@ -61,19 +61,15 @@ export function Navbar() {
             priority
             className="h-8 w-auto object-contain"
           />
-          <span className="font-bold tracking-tight text-lg">
-            <span className="text-[#7543f5]">MEC</span>
-            <span className="text-white">ognito</span>
-          </span>
         </Link>
 
         <div className="flex items-center gap-3">
           {stats !== null && (
             <span
               title={`${stats.active_users} active users (${stats.in_chat_users} chatting, ${stats.waiting_users} waiting)`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#ff3b4e]/35 bg-[#ff3347]/12 px-2.5 py-1 text-xs font-medium text-rose-200"
             >
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-[#ff3b4e] animate-pulse" />
               <span>{stats.active_users} active</span>
             </span>
           )}
@@ -87,7 +83,7 @@ export function Navbar() {
                   href={link.href}
                   className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
                     active
-                      ? "bg-white/10 text-white font-medium"
+                      ? "bg-[#ff3347]/15 text-white font-medium border border-[#ff3b4e]/30"
                       : "text-slate-400 hover:text-slate-100 hover:bg-white/5"
                   }`}
                 >
@@ -109,7 +105,7 @@ export function Navbar() {
       </div>
 
       {open && (
-        <nav className="md:hidden border-t border-white/10 bg-[#0d1018] px-4 py-3 flex flex-col gap-1">
+        <nav className="md:hidden border-t border-white/10 bg-[#0e1017] px-4 py-3 flex flex-col gap-1">
           {NAV_LINKS.map((link) => {
             const active = isLinkActive(link.href);
             return (
@@ -119,7 +115,7 @@ export function Navbar() {
                 onClick={() => setOpen(false)}
                 className={`rounded-lg px-3 py-2 text-sm transition-colors ${
                   active
-                    ? "bg-indigo-500/20 text-indigo-200 font-medium"
+                    ? "bg-[#ff3347]/20 text-rose-100 font-medium border border-[#ff3b4e]/30"
                     : "text-slate-300 hover:bg-white/5"
                 }`}
               >

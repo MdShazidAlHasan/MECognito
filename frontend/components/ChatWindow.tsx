@@ -519,7 +519,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
   if (status === "idle") {
     return (
-      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
+      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#11131b]/95 p-8 text-center shadow-2xl">
         <div className="mx-auto mb-4 flex justify-center">
           <AnonymousAvatar avatar={profile.avatar} size="lg" />
         </div>
@@ -532,8 +532,8 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
         </p>
 
         {feedbackBanner && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200">
-            <WifiOff className="h-4 w-4 shrink-0" />
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#ff3b4e]/30 bg-[#ff3347]/10 px-3 py-2 text-left text-xs text-rose-200">
+            <WifiOff className="h-4 w-4 shrink-0 text-[#ff4d5e]" />
             <span>{feedbackBanner}</span>
           </div>
         )}
@@ -542,7 +542,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
           <button
             type="button"
             onClick={startSearch}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#ff3347]/25 hover:from-[#ff4759] hover:to-[#f43f5e] transition-all"
           >
             <Search className="h-4 w-4" />
             Find a Stranger
@@ -561,8 +561,8 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
   if (status === "searching") {
     return (
-      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#10141f] p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
+      <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#11131b]/95 p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-[#ff3b4e]/35 bg-[#ff3347]/15 text-[#ff4d5e]">
           <Loader2 className="h-7 w-7 animate-spin" />
         </div>
         <h2 className="text-xl font-semibold text-white">
@@ -580,7 +580,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
             {profile.interests.map((tag) => (
               <span
                 key={tag}
-                className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] text-indigo-200"
+                className="rounded-full border border-[#ff3b4e]/30 bg-[#ff3347]/12 px-2.5 py-0.5 text-[11px] text-rose-200"
               >
                 {tag}
               </span>
@@ -604,9 +604,9 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
     .join(" · ");
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d1018] shadow-2xl">
+    <div className="mx-auto flex h-[calc(100dvh-5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e1017]/95 shadow-2xl backdrop-blur-md">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111522] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#131620] px-4 py-3">
         <div className="flex items-center gap-3">
           <AnonymousAvatar avatar={partner?.avatar ?? "🦉"} size="sm" />
           <div>
@@ -615,7 +615,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
                 {partner?.anonymous_name ?? "Stranger"}
               </h2>
               {partnerMeta && (
-                <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] text-indigo-200">
+                <span className="rounded-full border border-[#ff3b4e]/35 bg-[#ff3347]/12 px-2 py-0.5 text-[10px] text-rose-200">
                   {partnerMeta}
                 </span>
               )}
@@ -718,10 +718,10 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
       {/* Suggested Starter / Conversation Question */}
       {isConnected && promptOpen && (
-        <div className="border-t border-white/10 bg-[#101524] px-3.5 py-2.5">
+        <div className="border-t border-white/10 bg-[#131620] px-3.5 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+              <span className="inline-flex items-center gap-1 font-semibold text-[#ff4d5e]">
                 <Lightbulb className="h-3.5 w-3.5" />
                 Question Idea
               </span>
@@ -761,7 +761,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
               <button
                 type="button"
                 onClick={handleSendSuggestedPrompt}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-2.5 py-1 text-[11px] font-semibold text-white hover:from-[#ff4759] hover:to-[#f43f5e] transition-all"
               >
                 <Send className="h-3 w-3" />
                 Ask
@@ -783,11 +783,11 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
       />
 
       {/* Action Footer */}
-      <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#0a0d14] px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#0b0c10] px-4 py-2.5">
         <button
           type="button"
           onClick={handleNextStranger}
-          className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-indigo-600/20 border border-indigo-400/35 px-4 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-600/30 transition-colors"
+          className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-[#ff3347]/15 border border-[#ff3b4e]/40 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-[#ff3347]/25 transition-colors"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Next Stranger
@@ -816,8 +816,8 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
 
       {/* Report Modal */}
       {reportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#121624] p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#12141c] p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-white">
               Report Stranger
             </h3>
@@ -837,7 +837,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
                   id="report-reason"
                   value={reportReason}
                   onChange={(e) => setReportReason(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0b0e17] px-3 py-2 text-sm text-slate-100"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0c10] px-3 py-2 text-sm text-slate-100"
                 >
                   <option>Spam or advertising</option>
                   <option>Harassment or hate speech</option>
@@ -858,7 +858,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
                   value={reportNote}
                   onChange={(e) => setReportNote(e.target.value)}
                   placeholder="Briefly describe what happened..."
-                  className="w-full rounded-xl border border-white/10 bg-[#0b0e17] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0c10] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
                 />
               </div>
             </div>
@@ -873,7 +873,7 @@ export function ChatWindow({ profile, autoStart = false }: ChatWindowProps) {
               <button
                 type="button"
                 onClick={handleReportSubmit}
-                className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-500"
+                className="rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-4 py-2 text-xs font-semibold text-white hover:from-[#ff4759] hover:to-[#f43f5e]"
               >
                 Submit Report
               </button>

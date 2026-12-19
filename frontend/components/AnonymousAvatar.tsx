@@ -13,7 +13,7 @@ export function AnonymousAvatar({ avatar, size = "md" }: AnonymousAvatarProps) {
 
   return (
     <div
-      className={`${sizeClass} shrink-0 flex items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500/25 via-slate-800 to-emerald-500/20 border border-white/15 shadow-inner select-none`}
+      className={`${sizeClass} shrink-0 flex items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff3347]/25 via-[#181a24] to-rose-950/35 border border-white/15 shadow-inner select-none`}
       aria-hidden="true"
     >
       {avatar}

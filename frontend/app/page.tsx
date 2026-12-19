@@ -77,13 +77,13 @@ export default function HomePage() {
         {/* Left Hero */}
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200">
-              <Sparkles className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#ff3b4e]/35 bg-[#ff3347]/15 px-3 py-1 text-xs font-medium text-rose-200">
+              <Sparkles className="h-3.5 w-3.5 text-[#ff4d5e]" />
               Built for the MEC community · No sign-up required
             </div>
             {stats !== null && (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                <Users className="h-3.5 w-3.5" />
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#141720]/90 px-3 py-1 text-xs font-medium text-slate-200">
+                <Users className="h-3.5 w-3.5 text-[#ff4d5e]" />
                 <span>
                   {stats.active_users} active now
                   {stats.waiting_users > 0 ? ` · ${stats.waiting_users} waiting` : ""}
@@ -95,7 +95,7 @@ export default function HomePage() {
           <div className="space-y-3">
             <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
               Stay unknown.
-              <span className="block bg-gradient-to-r from-indigo-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+              <span className="block bg-gradient-to-r from-white via-rose-200 to-[#ff3b4e] bg-clip-text text-transparent">
                 Feel connected.
               </span>
             </h1>
@@ -107,15 +107,15 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs text-slate-300 sm:max-w-md">
-            <div className="rounded-xl border border-white/10 bg-[#0e121c] p-3">
-              <Lock className="mb-1.5 h-4 w-4 text-indigo-300" />
+            <div className="rounded-xl border border-white/10 bg-[#11131b]/90 p-3 backdrop-blur-sm">
+              <Lock className="mb-1.5 h-4 w-4 text-[#ff4d5e]" />
               <div className="font-medium text-white">Zero Login</div>
               <div className="mt-0.5 text-slate-400">
                 Temporary guest session only.
               </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#0e121c] p-3">
-              <ShieldCheck className="mb-1.5 h-4 w-4 text-emerald-300" />
+            <div className="rounded-xl border border-white/10 bg-[#11131b]/90 p-3 backdrop-blur-sm">
+              <ShieldCheck className="mb-1.5 h-4 w-4 text-[#ff4d5e]" />
               <div className="font-medium text-white">User-Controlled</div>
               <div className="mt-0.5 text-slate-400">
                 Next, disconnect, or block anytime.
@@ -125,7 +125,7 @@ export default function HomePage() {
         </div>
 
         {/* Right Identity & Matchmaking Card */}
-        <div className="rounded-3xl border border-white/10 bg-[#0f131f] p-6 shadow-2xl">
+        <div className="rounded-3xl border border-white/10 bg-[#11131b]/90 p-6 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.85)] backdrop-blur-md">
           <div className="flex items-center gap-3.5 border-b border-white/10 pb-5">
             <AnonymousAvatar avatar={profile?.avatar ?? "🦉"} size="md" />
             <div className="min-w-0 flex-1">
@@ -158,7 +158,7 @@ export default function HomePage() {
             type="button"
             disabled={!profile || saving}
             onClick={handleFindStranger}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 transition-all hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#ff3347]/25 transition-all hover:from-[#ff4759] hover:to-[#f43f5e] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span>{saving ? "Preparing..." : "Find a Stranger"}</span>
             <ArrowRight className="h-4 w-4" />

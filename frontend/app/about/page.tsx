@@ -10,7 +10,7 @@ export default function AboutPage() {
         </p>
       </div>
 
-      <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0f131f] p-6 text-sm leading-relaxed text-slate-300">
+      <div className="space-y-4 rounded-2xl border border-white/10 bg-[#11131b]/95 p-6 text-sm leading-relaxed text-slate-300">
         <p>
           <strong className="text-white">MECognito</strong> is an anonymous,
           real-time 1-to-1 chatting platform initially designed for the
@@ -22,7 +22,7 @@ export default function AboutPage() {
           interests, and click <strong className="text-white">Find a Stranger</strong>{" "}
           to start a private conversation.
         </p>
-        <p className="rounded-xl border border-amber-400/20 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <p className="rounded-xl border border-[#ff3b4e]/25 bg-[#ff3347]/10 p-3.5 text-xs text-rose-200">
           <strong>Important note:</strong> Without institutional email
           verification, MECognito cannot guarantee that every visitor is an MEC
           student. Anyone with the website URL can join, and department or batch
@@ -33,7 +33,7 @@ export default function AboutPage() {
       <div>
         <Link
           href="/"
-          className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+          className="inline-flex rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-4 py-2 text-sm font-medium text-white shadow-md shadow-[#ff3347]/20 hover:from-[#ff4759] hover:to-[#f43f5e]"
         >
           Back to Home
         </Link>

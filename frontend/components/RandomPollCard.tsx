@@ -60,7 +60,7 @@ export function RandomPollCard({
   if (loading && !poll) {
     return (
       <div
-        className={`rounded-2xl border border-white/10 bg-[#0f131f] ${
+        className={`rounded-2xl border border-white/10 bg-[#11131b]/95 ${
           compact ? "p-4" : "p-5"
         } text-xs text-slate-400`}
       >
@@ -80,14 +80,14 @@ export function RandomPollCard({
 
   return (
     <div
-      className={`rounded-2xl border border-white/10 bg-[#0f131f] ${
+      className={`rounded-2xl border border-white/10 bg-[#11131b]/95 ${
         compact ? "p-4" : "p-5 sm:p-6"
       } shadow-xl text-left`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200">
-            <BarChart3 className="h-3 w-3" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#ff3b4e]/35 bg-[#ff3347]/12 px-2.5 py-0.5 text-[11px] font-medium text-rose-200">
+            <BarChart3 className="h-3 w-3 text-[#ff4d5e]" />
             Random Poll
           </span>
           <span className="text-[11px] text-slate-400">{poll.category}</span>
@@ -129,14 +129,14 @@ export function RandomPollCard({
               onClick={() => handleVote(side)}
               className={`relative overflow-hidden rounded-xl border px-3.5 py-2.5 text-left transition-all ${
                 isChosen
-                  ? "border-indigo-400/60 bg-indigo-500/15 text-white"
-                  : "border-white/10 bg-[#141928] text-slate-200 hover:border-indigo-400/40 hover:bg-[#181f33]"
+                  ? "border-[#ff3b4e]/60 bg-[#ff3347]/15 text-white"
+                  : "border-white/10 bg-[#161924] text-slate-200 hover:border-[#ff3b4e]/40 hover:bg-[#1c1f2c]"
               } disabled:opacity-70`}
             >
               {hasVoted && (
                 <div
                   className={`absolute inset-y-0 left-0 transition-all duration-500 ${
-                    isChosen ? "bg-indigo-500/25" : "bg-white/5"
+                    isChosen ? "bg-[#ff3347]/25" : "bg-white/5"
                   }`}
                   style={{ width: `${pct}%` }}
                 />
@@ -144,7 +144,7 @@ export function RandomPollCard({
               <div className="relative flex items-center justify-between gap-2 text-xs sm:text-sm">
                 <span className="flex items-center gap-1.5 font-medium">
                   {isChosen && (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#ff4d5e]" />
                   )}
                   {label}
                 </span>

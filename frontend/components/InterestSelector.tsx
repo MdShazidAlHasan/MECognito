@@ -40,7 +40,7 @@ export function InterestSelector({
                 onClick={() => onToggleInterest(interest)}
                 className={`rounded-full px-3 py-1.5 text-xs font-medium transition-all border ${
                   selected
-                    ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-200 shadow-sm"
+                    ? "bg-[#ff3347]/20 border-[#ff3b4e]/55 text-rose-100 shadow-sm shadow-[#ff3347]/15"
                     : "bg-white/5 border-white/10 text-slate-300 hover:border-white/25 hover:text-white"
                 }`}
               >
@@ -63,7 +63,7 @@ export function InterestSelector({
             id="mec-department"
             value={department ?? ""}
             onChange={(e) => onDepartmentChange(e.target.value || null)}
-            className="w-full rounded-xl border border-white/10 bg-[#0d1018] px-3 py-2 text-sm text-slate-200 focus:border-indigo-400/60 focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-[#0d0f16] px-3 py-2 text-sm text-slate-200 focus:border-[#ff3b4e]/60 focus:outline-none"
           >
             <option value="">Any / Keep private</option>
             {MEC_DEPARTMENTS.map((dept) => (
@@ -88,7 +88,7 @@ export function InterestSelector({
             value={batch ?? ""}
             onChange={(e) => onBatchChange(e.target.value || null)}
             placeholder="e.g. 19th, 20th"
-            className="w-full rounded-xl border border-white/10 bg-[#0d1018] px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-400/60 focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-[#0d0f16] px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-[#ff3b4e]/60 focus:outline-none"
           />
         </div>
       </div>

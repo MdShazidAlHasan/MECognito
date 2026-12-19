@@ -44,7 +44,7 @@ export function ChatInput({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex items-center gap-2 border-t border-white/10 bg-[#0d1018] p-3"
+      className="flex items-center gap-2 border-t border-white/10 bg-[#0e1017] p-3"
     >
       {onTogglePrompt && (
         <button
@@ -54,8 +54,8 @@ export function ChatInput({
           title="Suggest a random question"
           className={`inline-flex items-center justify-center rounded-xl border px-2.5 py-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
             promptOpen
-              ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
-              : "border-white/10 bg-[#131826] text-slate-300 hover:border-amber-400/40 hover:text-amber-200"
+              ? "border-[#ff3b4e]/50 bg-[#ff3347]/15 text-rose-200"
+              : "border-white/10 bg-[#151823] text-slate-300 hover:border-[#ff3b4e]/40 hover:text-rose-200"
           }`}
         >
           <Lightbulb className="h-4 w-4" />
@@ -73,12 +73,12 @@ export function ChatInput({
         placeholder={
           disabled ? "Connect with a stranger to chat..." : "Type a message..."
         }
-        className="flex-1 rounded-xl border border-white/10 bg-[#131826] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400/60 focus:outline-none disabled:opacity-50"
+        className="flex-1 rounded-xl border border-white/10 bg-[#151823] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#ff3b4e]/60 focus:outline-none disabled:opacity-50"
       />
       <button
         type="submit"
         disabled={disabled || !text.trim()}
-        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-4 py-2.5 text-sm font-medium text-white shadow-md shadow-[#ff3347]/20 transition-all hover:from-[#ff4759] hover:to-[#f43f5e] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Send className="h-4 w-4" />
         <span className="hidden sm:inline">Send</span>

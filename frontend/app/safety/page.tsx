@@ -36,7 +36,7 @@ export default function SafetyPage() {
           {RULES.map((rule) => (
             <div
               key={rule.title}
-              className="rounded-2xl border border-white/10 bg-[#0f131f] p-5"
+              className="rounded-2xl border border-white/10 bg-[#11131b]/95 p-5"
             >
               <h2 className="text-base font-semibold text-white">
                 {rule.title}
@@ -57,7 +57,7 @@ export default function SafetyPage() {
           </p>
         </div>
 
-        <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0f131f] p-6 text-sm leading-relaxed text-slate-300">
+        <div className="space-y-4 rounded-2xl border border-white/10 bg-[#11131b]/95 p-6 text-sm leading-relaxed text-slate-300">
           <div>
             <h3 className="font-semibold text-white">
               1. Temporary Guest Sessions
@@ -97,7 +97,7 @@ export default function SafetyPage() {
       <div className="flex flex-wrap gap-3">
         <Link
           href="/chat"
-          className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+          className="inline-flex rounded-xl bg-gradient-to-r from-[#ff3347] to-[#e11d48] px-4 py-2 text-sm font-medium text-white shadow-md shadow-[#ff3347]/20 hover:from-[#ff4759] hover:to-[#f43f5e]"
         >
           Go to Chat
         </Link>

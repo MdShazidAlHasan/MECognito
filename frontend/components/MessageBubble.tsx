@@ -25,8 +25,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       <div
         className={`max-w-[82%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
           isMe
-            ? "bg-indigo-600 text-white rounded-br-sm"
-            : "bg-[#151a27] border border-white/10 text-slate-100 rounded-bl-sm"
+            ? "bg-gradient-to-br from-[#ff3347] to-[#e11d48] text-white rounded-br-sm shadow-sm shadow-[#ff3347]/20"
+            : "bg-[#161924] border border-white/10 text-slate-100 rounded-bl-sm"
         }`}
       >
         {message.content}
