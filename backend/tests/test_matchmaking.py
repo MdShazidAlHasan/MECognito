@@ -401,10 +401,10 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             self.assertEqual(upd_evt_2["votes_a"], 1)
             self.assertEqual(upd_evt_2["total_votes"], 1)
 
-    def test_chatbot_defaults_and_fallback_replies_7_to_15_then_leaves(self) -> None:
-        self.assertEqual(chatbot_service.BOT_WAIT_TIMEOUT_SECONDS, 30.0)
-        self.assertEqual(chatbot_service.BOT_MIN_REPLIES, 7)
-        self.assertEqual(chatbot_service.BOT_MAX_REPLIES, 15)
+    def test_chatbot_defaults_and_fallback_replies_then_leaves(self) -> None:
+        self.assertEqual(chatbot_service.BOT_WAIT_TIMEOUT_SECONDS, 60.0)
+        self.assertEqual(chatbot_service.BOT_MIN_REPLIES, 5)
+        self.assertEqual(chatbot_service.BOT_MAX_REPLIES, 10)
 
         t1, _ = self._create_user(interests=["Coding", "Campus Life"])
 
@@ -433,8 +433,8 @@ class MatchmakingWebSocketTests(unittest.TestCase):
                 self.assertTrue(partner["session_id"].startswith("bot_"))
 
                 target = matchmaking_manager._bot_sessions[conv_id].bot_chat.target_replies
-                self.assertGreaterEqual(target, 7)
-                self.assertLessEqual(target, 15)
+                self.assertGreaterEqual(target, 5)
+                self.assertLessEqual(target, 10)
 
                 prompts = [
                     "hi ki obostha?",
