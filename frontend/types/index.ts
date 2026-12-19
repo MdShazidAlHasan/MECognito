@@ -86,7 +86,6 @@ export const MEC_DEPARTMENTS = [
   "CSE",
   "EEE",
   "Civil (CE)",
-  "Mechanical (ME)",
   "Other / Prefer not to say",
 ] as const;
 
