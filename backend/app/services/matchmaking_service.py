@@ -7,6 +7,7 @@ import threading
 import time
 from fastapi import WebSocket, status
 
+from app.services import chatbot_service
 from app.services.poll_catalog import POLLS
 from app.services.profanity import censor_message
 from app.services.session_service import GuestRecord, session_store
@@ -44,6 +45,16 @@ class ConnectionInfo:
     last_partner_id: str | None = None
 
 
+@dataclass
+class BotRuntime:
+    """Tracks an active fallback chatbot conversation and its background task."""
+
+    bot_profile: GuestRecord
+    bot_chat: chatbot_service.ChatbotConversation
+    inbox: asyncio.Queue[str]
+    task: asyncio.Task[None]
+
+
 class MatchmakingManager:
     """Coordinates live WebSocket connections, interest-aware queuing, and 1-to-1 relay."""
 
@@ -53,6 +64,8 @@ class MatchmakingManager:
         self._waiting_queue: list[str] = []
         self._pairs: dict[str, tuple[str, str]] = {}
         self._conv_state: dict[str, ConversationPollState] = {}
+        self._queue_timers: dict[str, asyncio.Task[None]] = {}
+        self._bot_sessions: dict[str, BotRuntime] = {}
 
     @staticmethod
     def _partner_payload(record: GuestRecord, shared_interests: list[str]) -> dict:
@@ -78,7 +91,30 @@ class MatchmakingManager:
                 # Socket may close concurrently; cleanup happens in its own handler.
                 pass
 
+    def _cancel_queue_timer_locked(self, session_id: str) -> None:
+        task = self._queue_timers.pop(session_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _cancel_bot_session_locked(self, conversation_id: str) -> None:
+        runtime = self._bot_sessions.pop(conversation_id, None)
+        if runtime is None:
+            return
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        if not runtime.task.done() and runtime.task is not current:
+            runtime.task.cancel()
+
+    def _schedule_bot_fallback_locked(self, session_id: str) -> None:
+        self._cancel_queue_timer_locked(session_id)
+        self._queue_timers[session_id] = asyncio.create_task(
+            self._wait_and_connect_bot(session_id)
+        )
+
     def _remove_from_queue_locked(self, session_id: str) -> bool:
+        self._cancel_queue_timer_locked(session_id)
         if session_id in self._waiting_queue:
             self._waiting_queue.remove(session_id)
             return True
@@ -98,6 +134,7 @@ class MatchmakingManager:
         partner_id, conversation_id = pair
         self._pairs.pop(partner_id, None)
         self._conv_state.pop(conversation_id, None)
+        self._cancel_bot_session_locked(conversation_id)
 
         self_conn = self._connections.get(session_id)
         partner_conn = self._connections.get(partner_id)
@@ -230,6 +267,7 @@ class MatchmakingManager:
             else:
                 if seeker_id not in self._waiting_queue:
                     self._waiting_queue.append(seeker_id)
+                self._schedule_bot_fallback_locked(seeker_id)
                 outbound = [
                     (
                         seeker.websocket,
@@ -243,6 +281,234 @@ class MatchmakingManager:
         if created_conv:
             await asyncio.to_thread(session_store.create_conversation, *created_conv)
 
+        await self._send_batch(outbound)
+
+    async def _wait_and_connect_bot(self, session_id: str) -> None:
+        try:
+            await asyncio.sleep(chatbot_service.BOT_WAIT_TIMEOUT_SECONDS)
+        except asyncio.CancelledError:
+            return
+
+        created_conv: tuple[str, str, str] | None = None
+        outbound: list[tuple[WebSocket, dict]] = []
+        ready_event = asyncio.Event()
+
+        with self._lock:
+            try:
+                current = asyncio.current_task()
+            except RuntimeError:
+                current = None
+            if self._queue_timers.get(session_id) is current:
+                self._queue_timers.pop(session_id, None)
+
+            if session_id not in self._waiting_queue or session_id in self._pairs:
+                return
+            seeker = self._connections.get(session_id)
+            if not seeker:
+                self._waiting_queue.remove(session_id)
+                return
+
+            self._waiting_queue.remove(session_id)
+            bot_profile = chatbot_service.create_bot_profile(seeker.record.interests)
+            conversation_id = f"conv_{secrets.token_hex(8)}"
+
+            self._pairs[session_id] = (bot_profile.session_id, conversation_id)
+            self._pairs[bot_profile.session_id] = (session_id, conversation_id)
+            self._conv_state[conversation_id] = ConversationPollState()
+
+            bot_chat = chatbot_service.ChatbotConversation(bot_profile=bot_profile)
+            inbox: asyncio.Queue[str] = asyncio.Queue()
+            task = asyncio.create_task(
+                self._run_bot_conversation(
+                    user_session_id=session_id,
+                    bot_profile=bot_profile,
+                    conversation_id=conversation_id,
+                    bot_chat=bot_chat,
+                    inbox=inbox,
+                    ready_event=ready_event,
+                )
+            )
+            self._bot_sessions[conversation_id] = BotRuntime(
+                bot_profile=bot_profile,
+                bot_chat=bot_chat,
+                inbox=inbox,
+                task=task,
+            )
+            created_conv = (conversation_id, session_id, bot_profile.session_id)
+            shared = self._shared_interests(seeker.record, bot_profile)
+            outbound.append(
+                (
+                    seeker.websocket,
+                    {
+                        "event": "matched",
+                        "conversation_id": conversation_id,
+                        "partner": self._partner_payload(bot_profile, shared),
+                    },
+                )
+            )
+
+        try:
+            if created_conv:
+                await asyncio.to_thread(session_store.create_conversation, *created_conv)
+            await self._send_batch(outbound)
+        finally:
+            ready_event.set()
+
+    async def _send_bot_typing(
+        self, user_session_id: str, conversation_id: str, is_typing: bool
+    ) -> None:
+        outbound: list[tuple[WebSocket, dict]] = []
+        with self._lock:
+            pair = self._pairs.get(user_session_id)
+            conn = self._connections.get(user_session_id)
+            if pair and pair[1] == conversation_id and conn:
+                outbound.append(
+                    (conn.websocket, {"event": "typing", "is_typing": is_typing})
+                )
+        await self._send_batch(outbound)
+
+    async def _emit_bot_message(
+        self,
+        user_session_id: str,
+        bot_profile: GuestRecord,
+        conversation_id: str,
+        content: str,
+    ) -> bool:
+        msg_id = f"msg_{secrets.token_hex(6)}"
+        created_at = datetime.now(timezone.utc)
+        outbound: list[tuple[WebSocket, dict]] = []
+        should_persist = False
+
+        with self._lock:
+            pair = self._pairs.get(user_session_id)
+            conn = self._connections.get(user_session_id)
+            if not pair or pair[1] != conversation_id or not conn:
+                return False
+            should_persist = True
+            outbound.append(
+                (
+                    conn.websocket,
+                    {
+                        "event": "typing",
+                        "is_typing": False,
+                    },
+                )
+            )
+            outbound.append(
+                (
+                    conn.websocket,
+                    {
+                        "event": "message",
+                        "id": msg_id,
+                        "conversation_id": conversation_id,
+                        "sender_session_id": bot_profile.session_id,
+                        "content": content,
+                        "timestamp": created_at.isoformat(),
+                    },
+                )
+            )
+
+        if should_persist:
+            await asyncio.to_thread(
+                session_store.save_message,
+                msg_id,
+                conversation_id,
+                bot_profile.session_id,
+                content,
+                created_at,
+            )
+        await self._send_batch(outbound)
+        return True
+
+    @staticmethod
+    def _bot_typing_delay() -> float:
+        span = max(
+            0.0,
+            chatbot_service.BOT_TYPING_MAX_SECONDS
+            - chatbot_service.BOT_TYPING_MIN_SECONDS,
+        )
+        return chatbot_service.BOT_TYPING_MIN_SECONDS + (
+            span * (secrets.randbelow(100) / 100.0)
+        )
+
+    async def _run_bot_conversation(
+        self,
+        user_session_id: str,
+        bot_profile: GuestRecord,
+        conversation_id: str,
+        bot_chat: chatbot_service.ChatbotConversation,
+        inbox: asyncio.Queue[str],
+        ready_event: asyncio.Event,
+    ) -> None:
+        try:
+            await ready_event.wait()
+
+            pending_text: str | None = None
+            try:
+                pending_text = await asyncio.wait_for(
+                    inbox.get(),
+                    timeout=chatbot_service.BOT_OPENER_DELAY_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                await self._send_bot_typing(user_session_id, conversation_id, True)
+                await asyncio.sleep(self._bot_typing_delay())
+                opener = bot_chat.next_opener()
+                sent = await self._emit_bot_message(
+                    user_session_id, bot_profile, conversation_id, opener
+                )
+                if not sent:
+                    return
+
+            while True:
+                if pending_text is None:
+                    try:
+                        pending_text = await asyncio.wait_for(
+                            inbox.get(),
+                            timeout=chatbot_service.BOT_IDLE_TIMEOUT_SECONDS,
+                        )
+                    except asyncio.TimeoutError:
+                        break
+
+                while not inbox.empty():
+                    try:
+                        pending_text = inbox.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+
+                user_msg = pending_text
+                pending_text = None
+
+                await self._send_bot_typing(user_session_id, conversation_id, True)
+                await asyncio.sleep(self._bot_typing_delay())
+
+                reply_text, should_leave = bot_chat.generate_reply(user_msg)
+                sent = await self._emit_bot_message(
+                    user_session_id, bot_profile, conversation_id, reply_text
+                )
+                if not sent:
+                    return
+
+                if should_leave:
+                    await asyncio.sleep(chatbot_service.BOT_FAREWELL_LEAVE_DELAY_SECONDS)
+                    break
+
+        except asyncio.CancelledError:
+            return
+
+        outbound: list[tuple[WebSocket, dict]] = []
+        ended: list[tuple[str, str]] = []
+        with self._lock:
+            self._bot_sessions.pop(conversation_id, None)
+            pair = self._pairs.get(bot_profile.session_id)
+            if pair == (user_session_id, conversation_id):
+                unpair_msgs, ended_conv_id = self._unpair_locked(
+                    bot_profile.session_id, reason="disconnected"
+                )
+                outbound.extend(unpair_msgs)
+                if ended_conv_id:
+                    ended.append((ended_conv_id, "disconnected"))
+
+        await self._close_conversations(ended)
         await self._send_batch(outbound)
 
     async def refresh_record(self, record: GuestRecord) -> None:
@@ -432,6 +698,7 @@ class MatchmakingManager:
         outbound: list[tuple[WebSocket, dict]] = []
         to_persist: tuple[str, str, str, str, datetime] | None = None
         poll_to_emit: tuple[str, int, str, str] | None = None
+        bot_runtime: BotRuntime | None = None
         content = censor_message(raw_content.strip())
 
         with self._lock:
@@ -487,6 +754,7 @@ class MatchmakingManager:
                         content,
                         created_at,
                     )
+                    bot_runtime = self._bot_sessions.get(conversation_id)
                     partner = self._connections.get(partner_id)
                     if partner:
                         outbound.append(
@@ -525,6 +793,9 @@ class MatchmakingManager:
 
         if to_persist:
             await asyncio.to_thread(session_store.save_message, *to_persist)
+
+        if bot_runtime is not None:
+            bot_runtime.inbox.put_nowait(content)
 
         if poll_to_emit:
             conv_id, poll_id, sender_id, partner_id = poll_to_emit
@@ -609,13 +880,30 @@ class MatchmakingManager:
         await self._send_batch(outbound)
 
     def get_snapshot_counts(self) -> tuple[set[str], int, int]:
-        """Return active WebSocket session IDs, waiting queue count, and paired users count."""
+        """Return active WebSocket session IDs, waiting queue count, and paired real users count."""
         with self._lock:
+            real_paired = sum(1 for sid in self._pairs if not sid.startswith("bot_"))
             return (
                 set(self._connections.keys()),
                 len(self._waiting_queue),
-                len(self._pairs),
+                real_paired,
             )
+
+    def reset_state(self) -> None:
+        """Clear runtime matchmaking state and cancel pending timers/bot tasks (for tests)."""
+        with self._lock:
+            for task in self._queue_timers.values():
+                if not task.done():
+                    task.cancel()
+            self._queue_timers.clear()
+            for runtime in self._bot_sessions.values():
+                if not runtime.task.done():
+                    runtime.task.cancel()
+            self._bot_sessions.clear()
+            self._connections.clear()
+            self._waiting_queue.clear()
+            self._pairs.clear()
+            self._conv_state.clear()
 
 
 matchmaking_manager = MatchmakingManager()

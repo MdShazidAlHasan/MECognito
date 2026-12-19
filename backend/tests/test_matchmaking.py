@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.db import configure_database, get_db_session
@@ -13,6 +14,7 @@ from app.models import (
     PollVoteModel,
     ReportModel,
 )
+from app.services import chatbot_service
 from app.services.matchmaking_service import matchmaking_manager
 from app.services.poll_catalog import POLLS
 from app.services.session_service import ADJECTIVES, AVATARS, NOUNS
@@ -47,10 +49,7 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             db.commit()
 
         self.client.cookies.clear()
-        matchmaking_manager._connections.clear()
-        matchmaking_manager._waiting_queue.clear()
-        matchmaking_manager._pairs.clear()
-        matchmaking_manager._conv_state.clear()
+        matchmaking_manager.reset_state()
 
     def _create_user(
         self, interests: list[str] | None = None, department: str | None = None
@@ -401,6 +400,128 @@ class MatchmakingWebSocketTests(unittest.TestCase):
             self.assertEqual(upd_evt_2["poll_id"], poll_evt_1["poll"]["id"])
             self.assertEqual(upd_evt_2["votes_a"], 1)
             self.assertEqual(upd_evt_2["total_votes"], 1)
+
+    def test_chatbot_defaults_and_fallback_replies_7_to_15_then_leaves(self) -> None:
+        self.assertEqual(chatbot_service.BOT_WAIT_TIMEOUT_SECONDS, 30.0)
+        self.assertEqual(chatbot_service.BOT_MIN_REPLIES, 7)
+        self.assertEqual(chatbot_service.BOT_MAX_REPLIES, 15)
+
+        t1, _ = self._create_user(interests=["Coding", "Campus Life"])
+
+        with (
+            patch.object(chatbot_service, "BOT_WAIT_TIMEOUT_SECONDS", 0.08),
+            patch.object(chatbot_service, "BOT_OPENER_DELAY_SECONDS", 1.0),
+            patch.object(chatbot_service, "BOT_TYPING_MIN_SECONDS", 0.0),
+            patch.object(chatbot_service, "BOT_TYPING_MAX_SECONDS", 0.0),
+            patch.object(chatbot_service, "BOT_FAREWELL_LEAVE_DELAY_SECONDS", 0.02),
+            patch("app.services.matchmaking_service.POLL_MIN_MESSAGES", 100),
+            patch("app.services.matchmaking_service.POLL_MAX_MESSAGES", 100),
+            patch("app.services.matchmaking_service.RATE_LIMIT_MAX_MESSAGES", 50),
+        ):
+            with self.client.websocket_connect(
+                "/ws/chat", cookies={"mecognito_guest": t1}
+            ) as ws1:
+                ws1.receive_json()  # connection_status
+                ws1.send_json({"event": "join_queue"})
+                queued = ws1.receive_json()
+                self.assertEqual(queued["event"], "queue_joined")
+
+                matched = ws1.receive_json()
+                self.assertEqual(matched["event"], "matched")
+                conv_id = matched["conversation_id"]
+                partner = matched["partner"]
+                self.assertTrue(partner["session_id"].startswith("bot_"))
+
+                target = matchmaking_manager._bot_sessions[conv_id].bot_chat.target_replies
+                self.assertGreaterEqual(target, 7)
+                self.assertLessEqual(target, 15)
+
+                prompts = [
+                    "hi ki obostha?",
+                    "tumi kon dept?",
+                    "kacchi naki fuchka?",
+                    "coding koro?",
+                    "are you a bot?",
+                    "what is your name?",
+                    "hostel e thako?",
+                    "class kemon chole?",
+                    "bored lagtese bhai",
+                    "ki gaan shuno?",
+                    "exam kobe?",
+                    "tea naki coffee?",
+                    "semester sesh hobe kobe?",
+                    "accha tai naki?",
+                    "hmm bujhlam",
+                ]
+
+                bot_replies: list[str] = []
+                partner_left_event: dict | None = None
+
+                for idx in range(target):
+                    ws1.send_json({"event": "send_message", "content": prompts[idx]})
+                    while True:
+                        evt = ws1.receive_json()
+                        if evt["event"] == "typing":
+                            continue
+                        if evt["event"] == "message":
+                            bot_replies.append(evt["content"])
+                            break
+                        if evt["event"] == "partner_left":
+                            partner_left_event = evt
+                            break
+                        if evt["event"] == "error":
+                            self.fail(f"Unexpected WebSocket error: {evt}")
+
+                self.assertEqual(len(bot_replies), target)
+                if partner_left_event is None:
+                    while True:
+                        evt = ws1.receive_json()
+                        if evt["event"] == "partner_left":
+                            partner_left_event = evt
+                            break
+                        if evt["event"] == "error":
+                            self.fail(f"Unexpected WebSocket error: {evt}")
+
+                self.assertIsNotNone(partner_left_event)
+                assert partner_left_event is not None
+                self.assertEqual(partner_left_event["conversation_id"], conv_id)
+                self.assertEqual(partner_left_event["reason"], "disconnected")
+
+                # Verify conversation & messages persisted cleanly in DB
+                with get_db_session() as db:
+                    conv_row = db.get(ConversationModel, conv_id)
+                    self.assertIsNotNone(conv_row)
+                    assert conv_row is not None
+                    self.assertIsNotNone(conv_row.ended_at)
+                    msg_count = (
+                        db.query(MessageModel)
+                        .filter(MessageModel.conversation_id == conv_id)
+                        .count()
+                    )
+                    self.assertEqual(msg_count, target * 2)
+
+    def test_real_match_cancels_bot_wait_timer(self) -> None:
+        t1, p1 = self._create_user(interests=["Music"])
+        t2, p2 = self._create_user(interests=["Music"])
+
+        with patch.object(chatbot_service, "BOT_WAIT_TIMEOUT_SECONDS", 0.25):
+            with self.client.websocket_connect(
+                "/ws/chat", cookies={"mecognito_guest": t1}
+            ) as ws1, self.client.websocket_connect(
+                "/ws/chat", cookies={"mecognito_guest": t2}
+            ) as ws2:
+                ws1.receive_json()
+                ws2.receive_json()
+                ws1.send_json({"event": "join_queue"})
+                ws1.receive_json()
+                ws2.send_json({"event": "join_queue"})
+
+                m1 = ws1.receive_json()
+                m2 = ws2.receive_json()
+                self.assertEqual(m1["partner"]["session_id"], p2["session_id"])
+                self.assertEqual(m2["partner"]["session_id"], p1["session_id"])
+                self.assertEqual(len(matchmaking_manager._queue_timers), 0)
+                self.assertEqual(len(matchmaking_manager._bot_sessions), 0)
 
 
 if __name__ == "__main__":
